@@ -76,7 +76,7 @@ def table(title, groups):
 
 
 def main():
-    paths = sys.argv[1:] or ["assets/fanout_log2.csv"]
+    paths = sys.argv[1:] or ["assets/fanout_log3.csv"]
     rows  = [row for path in paths for row in load(path)]
     name  = ", ".join(paths)
 

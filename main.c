@@ -3704,6 +3704,7 @@ static bool ee_decompose_solve(const Problem* problem, const Library* library, N
 
 	ee_decompose_plan(&dec, task);
 	ee_decompose_print(&dec, problem->name);
+	ee_dash_round(problem->name, 0);
 
 	if (!dec.useful && EE_DECOMPOSE == 1 && ee_shannon_seed(problem, library, seed))
 		return true;
@@ -3716,7 +3717,6 @@ static bool ee_decompose_solve(const Problem* problem, const Library* library, N
 
 	clock_t start = clock();
 
-	ee_dash_round(problem->name, 0);
 	ee_dash_event("%s: decomposition into %u groups, largest support %u of %u", problem->name, dec.group_count, dec.largest, dec.inputs);
 
 	for (u32 g = 0; g < dec.group_count && !ee_dash_skipping(); g++)

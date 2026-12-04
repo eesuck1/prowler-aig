@@ -61,7 +61,7 @@ foreach ($task in $tasks)
 	Get-ChildItem "$root\assets\iwls_${task}_*" -ErrorAction SilentlyContinue | Move-Item -Destination $dir -Force
 	Get-ChildItem "$root\assets\library\experiments\iwls_${task}*" -ErrorAction SilentlyContinue | Move-Item -Destination $dir -Force
 
-	if (Test-Path "$root\assets\fanout_log2.csv") { Copy-Item "$root\assets\fanout_log2.csv" (Join-Path $out "fanout_log2.csv") -Force }
+	if (Test-Path "$root\assets\fanout_log3.csv") { Copy-Item "$root\assets\fanout_log3.csv" (Join-Path $out "fanout_log3.csv") -Force }
 
 	"$task,$($record[$task]),$best,$rounds,$wall,$exe" | Out-File -Append -Encoding ascii $sum
 
