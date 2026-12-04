@@ -59,8 +59,10 @@ best of all runs.
 | 4x4 multiplier | 73 | 83 | textbook array: 84 |
 
 The 4x4 multiplier is in [`results/arithmetic`](results/arithmetic) with its
-truth table and passes `cec` in ABC. Smaller 4x4 multipliers are reported in
-the literature, so this table only compares with our ABC runs.
+truth table and passes `cec` in ABC. This is not the best known circuit:
+Miyasaka et al., *ML-Inspired Logic Synthesis: Improving Multiplier Circuits*
+(MLCAD 2025), report a 4x4 multiplier with 69 AND nodes. The table only
+compares with our ABC runs.
 
 Proven minimums (SAT, no circuit with one node less exists): full adder 7,
 2x2 multiplier 8, 2-bit divider 11, 4-to-1 multiplexer 9.

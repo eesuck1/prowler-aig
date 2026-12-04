@@ -147,6 +147,9 @@
 #ifndef EE_DECOMPOSE_CHAIN_SECONDS
 #define EE_DECOMPOSE_CHAIN_SECONDS (20)
 #endif
+#ifndef EE_DECOMPOSE_CHAIN_BUDGET
+#define EE_DECOMPOSE_CHAIN_BUDGET (1000000)
+#endif
 #ifndef EE_DECOMPOSE_SHANNON
 #define EE_DECOMPOSE_SHANNON (1)
 #endif
@@ -3617,13 +3620,13 @@ static bool ee_decompose_chain(const Problem* problem, const Library* library, c
 
 			if (!done && library->count > 1)
 			{
-				done = ee_decompose_chain_evolve(chain, problem, library, &part, y, group->budget, true);
+				done = ee_decompose_chain_evolve(chain, problem, library, &part, y, group->budget < EE_DECOMPOSE_CHAIN_BUDGET ? group->budget : EE_DECOMPOSE_CHAIN_BUDGET, true);
 				how  = "modules";
 			}
 
 			if (!done)
 			{
-				done = ee_decompose_chain_evolve(chain, problem, library, &part, y, group->budget, false);
+				done = ee_decompose_chain_evolve(chain, problem, library, &part, y, group->budget < EE_DECOMPOSE_CHAIN_BUDGET ? group->budget : EE_DECOMPOSE_CHAIN_BUDGET, false);
 				how  = "gates";
 			}
 
@@ -3752,10 +3755,18 @@ static bool ee_decompose_solve(const Problem* problem, const Library* library, N
 	bool chained = false;
 	u32  open    = 0;
 
-	for (u32 g = 0; g < dec.group_count; g++)
-		open += !dec.groups[g].done;
+	bool wide = false;
 
-	if (EE_DECOMPOSE_CHAIN && open > 0 && !ee_dash_skipping())
+	for (u32 g = 0; g < dec.group_count; g++)
+	{
+		open += !dec.groups[g].done;
+		wide  = wide || (!dec.groups[g].done && EE_SAMPLE_FROM_BITS > 0 && dec.groups[g].size >= EE_SAMPLE_FROM_BITS);
+	}
+
+	if (wide && EE_DECOMPOSE_CHAIN)
+		printf("%s: output chain skipped, a group has %u or more inputs and evolves on a row sample\n", problem->name, (u32)EE_SAMPLE_FROM_BITS);
+
+	if (EE_DECOMPOSE_CHAIN && open > 0 && !wide && !ee_dash_skipping())
 		chained = ee_decompose_chain(problem, library, &dec, &chain);
 
 	if (chained && ee_net_score(&chain, library, task) == task->output_bits * task->rows)
