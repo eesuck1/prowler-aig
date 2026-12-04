@@ -14,4 +14,8 @@ ex01,6,1,27,27,equal
 ex42,7,3,28,28,equal
 ex51,8,2,29,27,better
 ex56,12,3,29,29,equal
+ex46,5,8,32,32,equal
+ex43,8,4,37,37,equal
+ex29,9,1,39,37,better
+ex53,8,2,40,36,better
 ex60,12,3,67,64,better

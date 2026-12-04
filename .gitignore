@@ -44,3 +44,8 @@ docs/
 source/
 __pycache__/
 test_cache.bin
+
+# local verification and experiment logs
+results/*/verified.csv
+results/mul4/
+results/shannon/
