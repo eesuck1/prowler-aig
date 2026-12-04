@@ -1,0 +1,145 @@
+\tikzset{
+  t5cell/.style={draw,rounded corners=2pt,minimum width=7mm,minimum height=5mm,inner sep=1pt,font=\scriptsize,fill=accent!12},
+  t5in/.style={font=\scriptsize,inner sep=1pt},
+  t5arr/.style={-{Stealth[length=1.6mm]},semithick},
+}
+
+\section{Templates: the structures an engineer thinks in (plan)}\label{th:templates}
+
+\textbf{Motivation.} A library module (section~\ref{th:library}) is a concrete function with a fixed number of inputs: MUL4, a three-bit adder, DIV3. It helps only where exactly the same function occurs. An engineer thinks differently. He sees a shape: here a tree over several signals, here a carry chain, here a layer of identical comparisons, here a selection over select bits. The shape is the same on 3 inputs and on 12; only the width and the cell it is built from change.
+
+The hint came from the sorters ex16--ex27. On ex20 (9 inputs) evolution from scratch found 52 AND, on ex21 (10 inputs) 60 AND. The best known comparator networks have 25 and 29 comparators, that is 50 and 58 AND. In both cases the gap is 2 AND, the cost of one comparator, and at first we concluded that evolution was assembling something close to a network. Analysis of the ex20 circuit did not confirm this (section~\ref{rs:small}): it is built as a ones counter with a threshold decoder, which is a different structure. The conclusion about templates stays the same: point mutations cannot move from one structure to the other, because that requires rearranging a whole layer of the circuit.
+
+We deliberately do not use ready-made networks as seeds. The goal is to give the search a vocabulary of shapes and see whether it assembles good circuits from them on its own, and then to teach it to extract new shapes from its own solutions.
+
+\subsection{What a template is}\label{th:tpl-def}
+
+A template has three parts:
+\begin{itemize}
+  \item \textbf{cell}: a small function on 2--5 inputs (AND, XOR, comparator, full adder, 2:1 multiplexer);
+  \item \textbf{connection pattern}: how the cells are wired together;
+  \item \textbf{width}: how many cells or inputs.
+\end{itemize}
+A library module then becomes a special case of a template, with a fixed connection pattern and a fixed width. So there is no need to drop modules. Both mechanisms reduce to one gene, ``a template with parameters and arguments'', where a module has no parameters.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lllp{5.2cm}@{}}
+\toprule
+Connection pattern & Cell & Cost, AND & Where it occurs \\
+\midrule
+tree \texttt{TREE} & AND, OR & $k-1$ & conditions, ``at least one'', ``all'' \\
+tree \texttt{TREE} & XOR & $3(k-1)$ & parity, sums modulo 2 \\
+layer \texttt{LAYER} & comparator & $2k$ for $k$ pairs & sorters, exchange networks \\
+chain \texttt{CHAIN} & full adder & $\approx 7$ per bit & adders, counters, comparison \\
+selection \texttt{MUXTREE} & 2:1 multiplexer & $3(2^s-1)$ & selection by $s$ bits, tables \\
+counter \texttt{COUNT} & full adder & $\approx 7$ per adder & majority, threshold functions \\
+\bottomrule
+\end{tabular}
+\caption{The first set of templates. Costs are approximate; the library generator gives the exact ones (section~\ref{th:tpl-first}).}\label{th:tpl-table}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+    \foreach \i in {0,...,3} \node[t5in] (t\i) at (\i*0.6,0) {$x_{\i}$};
+    \node[t5cell] (a) at (0.3,0.9) {$\land$};
+    \node[t5cell] (b) at (1.5,0.9) {$\land$};
+    \node[t5cell] (c) at (0.9,1.8) {$\land$};
+    \draw[t5arr] (t0) -- (a); \draw[t5arr] (t1) -- (a);
+    \draw[t5arr] (t2) -- (b); \draw[t5arr] (t3) -- (b);
+    \draw[t5arr] (a) -- (c); \draw[t5arr] (b) -- (c);
+    \node[font=\small] at (0.9,-0.6) {\texttt{TREE}};
+  \end{scope}
+  \begin{scope}[xshift=3.2cm]
+    \foreach \i in {0,...,3} \node[t5in] (l\i) at (\i*0.6,0) {$x_{\i}$};
+    \node[t5cell,minimum width=10mm] (p) at (0.3,1.0) {CS};
+    \node[t5cell,minimum width=10mm] (q) at (1.5,1.0) {CS};
+    \draw[t5arr] (l0) -- (p); \draw[t5arr] (l1) -- (p);
+    \draw[t5arr] (l2) -- (q); \draw[t5arr] (l3) -- (q);
+    \draw[t5arr] (p) -- ++(-0.2,0.8); \draw[t5arr] (p) -- ++(0.2,0.8);
+    \draw[t5arr] (q) -- ++(-0.2,0.8); \draw[t5arr] (q) -- ++(0.2,0.8);
+    \node[font=\small] at (0.9,-0.6) {\texttt{LAYER}};
+  \end{scope}
+  \begin{scope}[xshift=6.6cm]
+    \node[t5cell] (f0) at (0,1) {FA};
+    \node[t5cell] (f1) at (1,1) {FA};
+    \node[t5cell] (f2) at (2,1) {FA};
+    \draw[t5arr] (f0) -- (f1); \draw[t5arr] (f1) -- (f2); \draw[t5arr] (f2) -- ++(0.7,0);
+    \foreach \i in {0,1,2} { \draw[t5arr] (\i-0.12,0.15) -- (f\i); \draw[t5arr] (\i+0.12,0.15) -- (f\i); \draw[t5arr] (f\i) -- ++(0,0.8); }
+    \node[t5in] at (0,0) {$a_0 b_0$}; \node[t5in] at (1,0) {$a_1 b_1$}; \node[t5in] at (2,0) {$a_2 b_2$};
+    \node[font=\small] at (1,-0.6) {\texttt{CHAIN}};
+  \end{scope}
+  \begin{scope}[xshift=10.6cm]
+    \node[t5cell] (m0) at (0,0.9) {M};
+    \node[t5cell] (m1) at (1,0.9) {M};
+    \node[t5cell] (m2) at (0.5,1.8) {M};
+    \draw[t5arr] (m0) -- (m2); \draw[t5arr] (m1) -- (m2);
+    \foreach \x in {-0.15,0.15,0.85,1.15} \draw[t5arr] (\x,0.15) -- (\x,0.65);
+    \node[t5in] at (0.5,0) {$d_0 \dots d_3$};
+    \node[t5in] at (-0.75,0.9) {$s_0$}; \draw[t5arr] (-0.55,0.9) -- (m0);
+    \node[t5in] at (-0.25,1.8) {$s_1$}; \draw[t5arr] (-0.05,1.8) -- (m2);
+    \node[font=\small] at (0.5,-0.6) {\texttt{MUXTREE}};
+  \end{scope}
+\end{tikzpicture}
+\caption{Four connection patterns. CS: comparator (max = OR, min = AND), FA: full adder, M: 2:1 multiplexer.}\label{th:tpl-shapes}
+\end{figure}
+
+\subsection{First experiment: prebuilt templates}\label{th:tpl-first}
+
+The cheapest way to check whether the search can use templates at all leaves the core untouched. Each template is expanded at several widths and added to the library as an ordinary module: \texttt{TREE\_AND\_3} \dots\ \texttt{TREE\_AND\_8}, \texttt{LAYER\_CS\_1} \dots\ \texttt{LAYER\_CS\_4} and so on. A separate program, \texttt{make\_templates}, takes \texttt{best.lib}, adds these instances and saves \texttt{templates.lib}. An instance whose function is already in the library is skipped.
+
+Then comes an ordinary run: the module stage assembles a circuit from blocks, which now include templates, then the circuit is expanded into gates and compressed. The comparison is against \texttt{best.lib} on the same tasks with a short build of 2 rounds. What we measure:
+\begin{enumerate}[label=\arabic*.]
+  \item \textbf{Whether templates are used}: the share of template blocks in circuits after the module stage.
+  \item \textbf{Whether they help}: cost after compression against a run with \texttt{best.lib}.
+  \item \textbf{Whether they get in the way}: the library grows, and each mutation picks an unneeded block more often. If results get worse on tasks without matching structure, the template set must be reduced or chosen per task.
+\end{enumerate}
+Test tasks: the sorters ex20 and ex21 (we expect \texttt{LAYER}), majority ex10--ex15 (\texttt{COUNT}, \texttt{TREE}), arithmetic from ex50--ex67 (\texttt{CHAIN}) and one Espresso task as a control without explicit structure.
+
+The result on ex20 is given in section~\ref{rs:small}: the cost is the same (52), and the search took only small trees from the templates. Inserting a template into an already correct circuit requires several coordinated gene changes at once, so the next step is a move ``insert a template and repair it with a SAT patch''.
+
+Limitation of the first version: the width does not mutate. For the search, \texttt{LAYER\_CS\_3} and \texttt{LAYER\_CS\_4} are two different blocks, and the only way to go from one to the other is to replace the block. A real template gene with a width parameter will be the next step if the experiment shows that templates are useful at all.
+
+\subsection{How to compress a template}\label{th:tpl-compress}
+
+Compression happens at three levels.
+
+\textbf{1. The cell.} It has 2--5 inputs, and exact SAT (section~\ref{th:local}) finds an optimal circuit for it in seconds. This is done once.
+
+\textbf{2. The instance in a circuit.} After expansion the template becomes ordinary gates, and the existing gate stage takes over: neighbouring cells share common signals, constants propagate, don't-care values appear. This is where the template is fitted to the rest of the circuit, and this is where we most often save gates.
+
+\textbf{3. The recipe itself.} The cost of a template depends on the width: $c(n)$. For sorting $n$ bits with bubble sort $c(n) = 2\cdot\tfrac{n(n-1)}{2}$, and with merging about $2\cdot\tfrac{n}{4}\log_2^2 n$. Both recipes compute the same family of functions. Compressing a recipe means finding another recipe for the same family whose $c(n)$ grows more slowly. The search then runs over programs that build the circuit instead of over gates, and the fitness of a recipe is correctness and cost on several widths at once, for example $n = 4 \dots 8$:
+\[
+  F(\text{recipe}) = \sum_{n=4}^{8} \bigl[\text{correct on } n\bigr] \cdot \bigl(c_{\max}(n) - c(n)\bigr).
+\]
+Proving a recipe correct for all $n$ in general is hard. We do not need it: every concrete circuit still goes through an equivalence check (section~\ref{th:cegis}), so a false generalisation costs only time and never yields an incorrect circuit. This kind of search for programs that build a circuit of arbitrary size has already been done in self-modifying CGP (Harding, Miller, Banzhaf): it produced parity and an adder that are correct for any $n$.
+
+\subsection{Learning templates (plan)}\label{th:tpl-learn}
+
+We already have a corpus for learning: the verified IWLS circuits, MUL4 and the \texttt{best.lib} modules. The learning scheme follows DreamCoder (Ellis et al.), Stitch (Bowers et al.) and babble (Cao et al.), carried over from programs to circuits.
+
+\begin{enumerate}[label=\arabic*.]
+  \item \textbf{Canonicalisation.} For each node, cuts of up to 4 inputs are enumerated, and the cut function is reduced to its NPN class using the table from section~\ref{th:rewrite4}. This way the same logic written differently ($a \land b$ and $b \land a$, double inversion, a different tree shape) gets one name. In babble, e-graphs play the same role.
+  \item \textbf{Finding repetitions.} Identical cells connected identically: the output of cell $i$ goes into cell $i+1$ (chain), cells on different pairs of signals (layer), cells merge $k$ signals into one (tree).
+  \item \textbf{Anti-unification} (Plotkin, 1970). Two similar fragments are matched, and the places where they differ become parameters. A 3-input AND tree and a 5-input AND tree give the template \texttt{TREE(AND, }$k$\texttt{)}, and an AND tree and an XOR tree of the same shape give \texttt{TREE(}$\mathit{op}$\texttt{, }$k$\texttt{)}.
+  \item \textbf{Selection by description length.} A template $T$ is accepted if the whole corpus is written more briefly with it:
+  \[
+    L(B \cup \{T\}) + \sum_i L(s_i \mid B \cup \{T\}) \;<\; L(B) + \sum_i L(s_i \mid B),
+  \]
+  where $B$ is the current library, $s_i$ are the corpus circuits, and $L(s \mid B)$ is the number of genes needed to write circuit $s$ with blocks from $B$. This way the library grows only by what actually repeats and does not fill up with accidental matches.
+\end{enumerate}
+
+The closest work in CGP is Embedded CGP (Walker, Miller): there, modules are compressed out of the genome and expanded back during evolution. It has no parametric templates and no learning from a corpus of solutions. We did not find a direct analogue of learning parametric templates for AIGs.
+
+\textbf{Test ground.} The sorters ex16--ex27 are one family for $n = 5 \dots 16$. Templates learned on small $n$ can be transferred to large ones. If a recipe found on ex16--ex19 produces a good circuit on ex27 by itself, that will be a strong result: a search with no hint that ``this is a sorter'' discovered a technique and carried it over to a larger size.
+
+\subsection{Open questions}\label{th:tpl-open}
+
+\begin{itemize}
+  \item How many templates the search can handle before block selection becomes noise. The set may need to be chosen per task from properties of the truth table: symmetry, linearity, monotonicity.
+  \item How to mutate the width of a template so that a width change does not break the rest of the circuit: extra inputs can be fed a constant, missing ones taken from neighbouring signals.
+  \item Whether a separate stage for compressing recipes is needed, or compressing instances in the context of the task is enough.
+\end{itemize}

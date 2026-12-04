@@ -1,0 +1,1101 @@
+\tikzset{
+  t4gate/.style={circle,draw,minimum size=6.5mm,inner sep=0pt,font=\scriptsize,fill=white},
+  t4in/.style={font=\small,inner sep=1pt},
+  t4box/.style={draw,rounded corners=2pt,align=center,font=\small,inner sep=4pt,fill=white},
+  t4dec/.style={draw,diamond,aspect=2.2,align=center,font=\small,inner sep=1pt,fill=boxbg},
+  t4ok/.style={draw,rounded corners=2pt,align=center,font=\small,inner sep=4pt,fill=accent!15},
+  t4bad/.style={draw,rounded corners=2pt,align=center,font=\small,inner sep=4pt,fill=red!8},
+  t4arr/.style={-{Stealth[length=2mm]},semithick},
+  t4neg/.style={-{Stealth[length=2mm]},semithick,densely dashed},
+}
+
+\section{Local exact synthesis}\label{th:local}
+
+\textbf{Why.} Evolution moves one mutation at a time and accepts only a result that is no worse. A change that needs several coordinated new gates is almost out of its reach, since no intermediate state is better. Example: the best unsolved DIV3 circuit has 32 AND and is wrong in one row. Its remainder bit is built as $r_1 = a_1 \wedge (\dots)$, so it cannot be 1 when $a_1 = 0$, and exactly one of the 64 rows is like that: $5 \bmod 3 = 2$. Exhaustive search shows that one or two new gates do not fix this, while three do. SAT finds such changes directly and proves that no smaller ones exist.
+
+\begin{note}
+\textbf{The section in brief.} Local synthesis has three tools, and all of them work on top of a circuit that has already been found:
+\begin{itemize}
+  \item a \emph{patch} adds a few new gates to fix a wrong output;
+  \item \emph{cut rewriting} replaces small pieces of the circuit (4 inputs, 1 output) with ready-made minimum circuits from a table;
+  \item \emph{window replacement} cuts out a piece of up to 8 nodes and searches for a smaller replacement with SAT, taking don't-cares into account.
+\end{itemize}
+The patch makes a circuit correct; the other two tools make a correct circuit smaller.
+\end{note}
+
+\subsection{Circuit signals as inputs of a subproblem}
+
+The encoding from section~\ref{th:sat} does not depend on where the input values come from: it only requires that the value $v_{j,t}$ of each input in each row is known. Suppose the circuit already has signals $\sigma_1, \dots, \sigma_M$ (the problem inputs and all active nodes), and for each of them the column $c_u \in \{0,1\}^R$ over all rows is known. If we take these signals as the inputs of a subproblem, $v_{u,t} = c_u(t)$, then $\Phi_k$ asks whether $k$ new gates on top of the existing circuit can produce the required function. In an AIG each such input can be taken inverted at no cost, just like a problem input.
+
+In engineering terms: the SAT solver sees the existing circuit as a set of ready ``wires'' with known values in each row of the table. It may connect new gates to any of these wires. It cannot change the wires themselves.
+
+\textbf{Simplification.} If both sources of a variant are existing signals, the value of the new gate in each row is known in advance: $x_{i,t} = (c_j(t) \oplus p) \wedge (c_l(t) \oplus q)$. The three semantic clauses then become one clause $(\bar s_{i,o} \lor x_{i,t})$ or $(\bar s_{i,o} \lor \bar x_{i,t})$ per row. The number of gate variants becomes $4\binom{M+i}{2}$: for a circuit of 32 nodes with 6 inputs this is 2\,812 variants for the first gate.
+
+\textbf{Encoding with separate input selectors (implemented).} For large $M$ there are too many pair variants: for a patch with $M = 48$ signals and $k = 10$ this is about $5 \cdot 10^4$ selection variables, and each row adds 1--3 clauses per variant, that is $5$--$16 \cdot 10^4$ clauses per row. Therefore, for $M \ge 12$ (\texttt{EE\_LOCAL\_SPLIT\_FROM}) each gate $i$ gets two separate selectors $a_{i,j}$ and $b_{i,j}$, $j < M + i$, each with an ``exactly one'' constraint, polarity bits $p_i, q_i$, and the constraint $j_a < j_b$ through a chain of prefix variables. For each row $t$ operand values $\alpha_{i,t}, \beta_{i,t}$ are introduced:
+\[
+  a_{i,j} \Rightarrow \bigl(\alpha_{i,t} \leftrightarrow v_{j,t} \oplus p_i\bigr), \qquad b_{i,j} \Rightarrow \bigl(\beta_{i,t} \leftrightarrow v_{j,t} \oplus q_i\bigr), \qquad x_{i,t} \leftrightarrow \alpha_{i,t} \wedge \beta_{i,t}.
+\]
+For an input $j < M$ the value $v_{j,t}$ is known, and the first implication gives two clauses of three literals; for a gate $j \ge M$ it gives four clauses of four literals. In total each row needs about $2 \cdot 2(M + i) + 3$ clauses per gate, that is $2$--$3 \cdot 10^3$ per row instead of $5$--$16 \cdot 10^4$. The constraint that every gate is used by something remains; this encoding has no ban on identical gates and no lexicographic order of gates (S2, S3). On a test with $M = 48$ and target XOR3 (6 gates) the search over $k = 1, \dots, 6$ takes 1.6~s instead of 26.5~s, and the solver does 20--34 thousand conflicts per second instead of 1--2 thousand. Windows with $|L| \le 8$ stay on the old encoding.
+
+The difference is easy to see in numbers. The variant encoding has one variable for each pair ``first input, second input'' with polarities, so their number is quadratic. Separate selectors choose each input on its own, so their number is linear. Table~\ref{th:split-table} counts both for a patch with $M = 48$, $k = 10$ (gate $i = 0, \dots, 9$ has $M + i$ possible sources).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & pair variants & separate selectors\\
+\midrule
+selection variables per gate $i$ & $4\binom{M+i}{2}$ & $2(M+i)$\\
+selection variables, $M=48$, $k=10$ & $54\,240$ & $1\,050$\\
+clauses per row, $M=48$, $k=10$ & $5$--$16 \cdot 10^4$ & $\approx 2\,130$\\
+symmetry breaking S2, S3 & yes & no\\
+search $k = 1..6$ for XOR3 ($M = 48$) & 26.5~s & 1.6~s\\
+conflicts per second & 1--2 thousand & 20--34 thousand\\
+\bottomrule
+\end{tabular}
+\caption{Two encodings of gate input selection. The first three rows are computed from the formulas above ($\sum_{i=0}^{9} 4\binom{48+i}{2} = 54\,240$, $\sum_{i=0}^{9} (4(48+i)+3) = 2\,130$); the last two are measured.}\label{th:split-table}
+\end{table}
+
+\subsection{Patch of wrong rows}\label{th:patch}
+
+Suppose output $h$ of the circuit is wrong on a set of rows $E_h \ne \emptyset$. The patch searches for the smallest $k$ for which there exist $k$ new gates over $\sigma_1, \dots, \sigma_M$ and a choice of output source $(u, \pi)$ with $c'_u(t) \oplus \pi = f_h(t)$ for all $t$. The rest of the circuit does not change, and the old signal of output $h$ stays among the sources, so the patch can build on it. Symmetry breaking S1--S3 is applied to the new gates, and the theorem from section~\ref{th:sat} carries over word for word: unsatisfiability of $\Phi_k$ for all $k \le K$ proves that there is no patch of $K$ gates or fewer \emph{on top of this circuit}. This is a minimum relative to the circuit; it does not prove the global minimum of the problem.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[draw,rounded corners=3pt,fill=black!4,minimum width=3.4cm,minimum height=3.6cm,align=center,font=\small] (old) at (0,0) {existing circuit\\(32 AND)\\[2pt]unchanged};
+  \foreach \y/\n in {1.4/1,0.9/2,0.4/3,-0.6/M} {
+    \fill (1.7,\y) circle (1.2pt);
+    \node[font=\scriptsize,anchor=south] at (2.05,\y) {$\sigma_{\n}$};
+  }
+  \node[font=\small] at (2.0,-0.05) {$\vdots$};
+  \node[t4in,anchor=east] (x) at (-2.2,0) {inputs $x$};
+  \draw[t4arr] (x) -- (old);
+  \node[t4gate,fill=accent!20] (g1) at (4.0,1.1) {$\wedge$};
+  \node[t4gate,fill=accent!20] (g2) at (4.0,-0.2) {$\wedge$};
+  \node[t4gate,fill=accent!20] (g3) at (5.4,0.45) {$\wedge$};
+  \draw[t4arr] (1.7,1.4) -- (g1);
+  \draw[t4arr] (1.7,0.4) -- (g1);
+  \draw[t4neg] (1.7,0.9) -- (g2);
+  \draw[t4arr] (1.7,-0.6) -- (g2);
+  \draw[t4arr] (g1) -- (g3);
+  \draw[t4neg] (g2) -- (g3);
+  \begin{scope}[on background layer]
+    \node[draw=accent,dashed,rounded corners=3pt,fill=accent!5,fit=(g1)(g2)(g3),inner sep=7pt,label={[font=\small,text=accent!70!black]above:patch: $k$ new gates}] (patch) {};
+  \end{scope}
+  \node[draw,fill=boxbg,font=\scriptsize,align=center,inner sep=3pt] (sel) at (7.3,0.45) {source\\choice\\$(u,\pi)$};
+  \draw[t4arr] (g3) -- (sel);
+  \draw[t4arr,black!50] (1.7,-1.3) -| node[pos=0.25,below,font=\scriptsize,text=black!70] {old driver of output $h$ (wrong on $E_h$)} (sel.south);
+  \node[t4in] (h) at (8.8,0.45) {output $h$};
+  \draw[t4arr] (sel) -- (h);
+\end{tikzpicture}
+\caption{The patch. All signals of the existing circuit $\sigma_1, \dots, \sigma_M$ are available as inputs of the new gates (a dashed line means an inverted input). The source of output $h$ can be any signal, old or new, with a free inversion $\pi$.}\label{th:patch-fig}
+\end{figure}
+
+\textbf{How the code searches for $k$.} Patches with $k \le 2$ are found by enumerating all signals. For $k \ge 3$ the 48 best signals are kept, and SAT runs in a CEGAR loop over rows: first the wrong rows (up to 64) and 16 evenly spaced ones, and each patch found is checked on all $R$ rows and adds up to 8 rows where it is wrong. So the table size does not limit the patch. Sizes are tried as follows: upward $k = 3, 4$, then downward from $K_{\max} = 10$ to 5. Large $k$ are easily satisfiable and give a patch quickly, and the descent stops at the first UNSAT answer. The budget starts at $2 \cdot 10^4$ conflicts per formula and grows tenfold up to $2 \cdot 10^7$ if some size remained open. If the largest $k$ already gave ``unknown'' on the first budget, there is most likely no patch for this output: the descending sizes are not tried further, and budget growth is kept only for proofs at small $k$ (\texttt{EE\_LOCAL\_PATCH\_GIVE\_UP}). At run time this rule is switched on by the global flag \texttt{ee\_local\_give\_up}. The output chain of the decomposition (section~\ref{th:decompose}) calls the patch through a separate function that sets this flag from a parameter and restores it to \texttt{true} after the patch. This lets one output of the chain switch the rule off and allow a deeper patch search. The current code passes \texttt{true} from the chain, so the rule applies there too. The patch ceiling (\texttt{EE\_LOCAL\_PATCH\_CEILING}, \texttt{EE\_LOCAL\_PATCH\_SLACK}) and the separate budget \texttt{EE\_LOCAL\_BUDGET} have been removed from the code; the search is limited only by $K_{\max}$, budget growth up to $2 \cdot 10^7$ and the stage time. According to the logs of MUL3, DIV3, ISQRT8 and ex60, a successful patch was found with a median of 0.7~s, and in 90\,\% of cases within 10~s, while on circuits without a patch the budget growth used up the whole share of time given to the stage. A patch found is minimal only when all smaller $k$ gave UNSAT. With $M \ge 12$ signals the formula is built with separate input selectors (above), which have no S2, S3; this does not affect correctness, it only slows down UNSAT proofs.
+
+The CEGAR loop over rows is shown in fig.~\ref{th:cegar-fig}. Its purpose is simple: a SAT formula over all rows of the table would be huge, so the solver first sees a few dozen rows. If the patch found is wrong somewhere else, those rows are added, and the solver continues with the clauses it has already learned (section~\ref{th:assume}). For example, in the measurement from section~\ref{th:cdcl} the ISQRT8 patch formula had 28 rows out of 256.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=5mm and 8mm]
+  \node[t4box] (seed) {rows: wrong (up to 64)\\+ 16 evenly spaced};
+  \node[t4box,right=of seed] (solve) {SAT: $\Phi_k$\\on selected rows};
+  \node[t4dec,right=of solve] (ans) {answer?};
+  \node[t4box,below=8mm of ans] (sim) {simulate patch\\on all $R$ rows};
+  \node[t4dec,below=5mm of sim] (err) {any wrong\\rows?};
+  \node[t4ok,right=10mm of err] (done) {patch\\found};
+  \node[t4box,left=10mm of err] (add) {add up to 8\\wrong rows};
+  \node[t4bad,right=10mm of ans] (unsat) {UNSAT:\\no patch with $k$};
+  \node[t4bad,above=5mm of unsat] (unk) {``unknown'':\\budget exhausted};
+  \draw[t4arr] (seed) -- (solve);
+  \draw[t4arr] (solve) -- (ans);
+  \draw[t4arr] (ans) -- node[right,font=\scriptsize] {SAT} (sim);
+  \draw[t4arr] (ans) -- node[above,font=\scriptsize] {UNSAT} (unsat);
+  \draw[t4arr] (ans.north) |- (unk);
+  \draw[t4arr] (sim) -- (err);
+  \draw[t4arr] (err) -- node[above,font=\scriptsize] {no} (done);
+  \draw[t4arr] (err) -- node[above,font=\scriptsize] {yes} (add);
+  \draw[t4arr] (add) -| node[pos=0.75,left,font=\scriptsize,align=right] {same variables,\\new clauses} (solve);
+\end{tikzpicture}
+\caption{The CEGAR loop over rows for one size $k$. The solver is not rebuilt: new rows only add clauses.}\label{th:cegar-fig}
+\end{figure}
+
+The order of sizes $k$ and the budget growth are shown in fig.~\ref{th:korder-fig}. Within one budget the sizes are tried in the order 3, 4, 10, 9, 8, 7, 6, 5. The stopping rules are:
+\begin{itemize}
+  \item in the ascending part (3, 4) the first SAT gives the patch, and it is minimal if the smaller sizes gave UNSAT;
+  \item in the descending part each SAT gives a smaller patch and the descent continues; the first UNSAT or ``unknown'' stops it, and the last patch found is kept;
+  \item UNSAT for size $k$ also closes all smaller sizes, because a patch with fewer gates can be padded with redundant ones;
+  \item if $k = 10$ already gave ``unknown'' on the first budget, the descending part is not tried again.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1.05cm,y=1cm]
+  \foreach \k in {1,...,10} {
+    \node[draw,minimum width=8mm,minimum height=6mm,font=\small,fill=white] (k\k) at (\k,0) {$k{=}\k$};
+  }
+  \node[draw,minimum width=8mm,minimum height=6mm,font=\small,fill=black!10] at (1,0) {$k{=}1$};
+  \node[draw,minimum width=8mm,minimum height=6mm,font=\small,fill=black!10] at (2,0) {$k{=}2$};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (0.55,-0.45) -- (2.45,-0.45) node[midway,below=4pt,font=\scriptsize,align=center] {enumerate all\\signals, no SAT};
+  \foreach \k/\o in {3/1,4/2,10/3,9/4,8/5,7/6,6/7,5/8} {
+    \node[circle,fill=accent,text=white,font=\scriptsize\bfseries,inner sep=1pt,minimum size=4.2mm] at (\k,0.62) {\o};
+  }
+  \draw[t4arr,accent] (3,1.05) to[bend left=25] node[above,font=\scriptsize,text=black] {up} (4,1.05);
+  \draw[t4arr,accent] (4.2,1.05) to[bend left=12] (9.9,1.05);
+  \draw[t4arr,accent] (10,-0.45) to[bend left=12] node[below,font=\scriptsize,text=black] {down to the first UNSAT} (5,-0.45);
+  \node[font=\small,anchor=west,align=left] at (0.4,-2.0) {conflict budget\\per formula:};
+  \foreach \i/\b in {0/{2\cdot 10^4},1/{2\cdot 10^5},2/{2\cdot 10^6},3/{2\cdot 10^7}} {
+    \node[draw,fill=boxbg,font=\scriptsize,minimum width=12mm,inner sep=3pt] (b\i) at (3.9+2.0*\i,-2.0) {$\b$};
+  }
+  \foreach \i/\j in {0/1,1/2,2/3} { \draw[t4arr] (b\i) -- node[above,font=\scriptsize] {$\times 10$} (b\j); }
+\end{tikzpicture}
+\caption{The order in which patch sizes are tried (numbers in circles) for one budget. If some size remained open (``unknown''), the same order is repeated with a budget ten times larger; sizes already closed are skipped.}\label{th:korder-fig}
+\end{figure}
+
+For the DIV3 circuit with 32 AND the patch gives $k = 3$, for example $D = a_0 \wedge b_1 \wedge g_{11}$ and $r_1 = g_{26} \lor D$, that is, a solution with 35 AND.
+
+\begin{example}[: DIV3 patch]
+The DIV3 problem has inputs $a = a_2a_1a_0$ and $b = b_2b_1b_0$ (6 bits, 64 rows) and outputs the quotient $q$ and remainder $r$, 3 bits each. The row number is $t = a + 8b$. The circuit with 32 AND is correct everywhere except one row:
+\begin{center}\small
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+row $t$ & $a$ & $b$ & required $q,\ r$ & circuit gives $r_1$ & required $r_1$\\
+\midrule
+29 & \texttt{101} (5) & \texttt{011} (3) & $q = 1$, $r = 2 = \texttt{010}$ & 0 & \cellcolor{red!12}1\\
+\bottomrule
+\end{tabular}
+\end{center}
+Why this row: in the circuit $r_1 = a_1 \wedge (\dots)$, so $r_1 = 0$ whenever $a_1 = 0$. Among all 64 rows only $5 \bmod 3 = 2$ has $a_1 = 0$ and $r_1 = 1$. Hence $E_{r_1} = \{29\}$.
+
+Search steps:
+\begin{enumerate}[label=\arabic*.]
+  \item $k = 1, 2$: enumerating all signals of the circuit finds no patch.
+  \item $k = 3$: SAT finds a patch with two gates for $D = a_0 \wedge b_1 \wedge g_{11}$ and one gate for the OR $r_1 = g_{26} \lor D = \lnot(\lnot g_{26} \wedge \lnot D)$. Here $g_{11}$, $g_{26}$ are nodes of the existing circuit.
+  \item Check on all 64 rows: all bits are correct. The circuit becomes a solution with $32 + 3 = 35$ AND.
+\end{enumerate}
+Evolution can hardly make this step on its own: the first two new gates without the third change nothing at the outputs, so fitness does not grow.
+\end{example}
+
+\subsection{Cut rewriting with an NPN table}\label{th:rewrite4}
+
+\textbf{Idea.} Before the SAT windows, the circuit goes through a cheap rewriting of 4-input cuts, like the \texttt{rewrite} command in ABC (Mishchenko, Chatterjee, Brayton, 2006). The minimum circuits of all functions of 4 variables are computed once and stored in a table, so no SAT is run during optimisation.
+
+\textbf{Class table.} By section~\ref{th:aig}, cost in an AIG depends only on the NPN class, and the 65\,536 functions of 4 variables form 222 classes. The representative of a class is its smallest truth table. For the representative, the formula from section~\ref{th:sat} with 4 inputs, 16 rows and one output is solved for $k = 1, 2, \dots$ until the first satisfiable one. The output is taken from the last gate with a free inversion, and three more rules, valid for a minimum circuit, are added to S1--S3: no gate equals a constant or an input literal, no two gates coincide up to complement, and the first gate is the smallest in its orbit under the symmetries of the function (section~\ref{th:fence}). On XOR4 the UNSAT proof for $k = 8$ dropped from 82 to 6~s. If all smaller $k$ gave UNSAT, the $k$ found is the minimum of the class; if some smaller $k$ exhausted the budget of $3 \cdot 10^5$ conflicts, the class is marked as unproven. Constants and literals have $k = 0$. Each circuit is checked by simulation on all 16 rows. For three classes the search up to 12 gates within the budget found no circuit, and for them the Shannon expansion $f = x_3 f_1 \lor \bar x_3 f_0$ built from ready circuits of the cofactors is used (13 and 15 gates). The table is built once on 4 threads (about 6.5~min) and saved to the file \texttt{assets/npn4.bin}: 178 classes have a proven minimum, 44 only an upper bound.
+
+\textbf{Mapping a function to its class.} An NPN transform is given by a permutation $\sigma$ of the inputs, input inversions $\nu \in \{0,1\}^4$ and an output inversion $\omega$, $4! \cdot 2^4 \cdot 2 = 768$ transforms in total. For each of the 65\,536 functions $f$ the table stores the class $c$ and the transform $(\sigma, \nu, \omega)$ for which
+\[
+  f(x) = \omega \oplus r_c(y), \qquad y_j = x_{\sigma(j)} \oplus \nu_j,
+\]
+where $r_c$ is the class representative. The table is built by enumeration: functions are visited in increasing order, the first one not yet covered becomes the representative of a new class, and each of its 768 images that has no class yet gets this class with the corresponding transform. The check substitutes the transform into the representative for all 65\,536 functions. The circuit for $f$ is obtained from the circuit of $r_c$ without new gates: input $j$ of the representative circuit reads leaf $\sigma(j)$ with inversion $\nu_j$, and the output gets inversion $\omega$.
+
+In practice this means: in the representative circuit the input wires are permuted, inverters are placed on some of them, and possibly one inverter on the output. Inverters are free in an AIG, so all 768 transformed circuits have the same number of AND.
+
+\textbf{Cuts.} A cut of node $v$ is a set of signals $C$ through which every path from the circuit inputs to $v$ passes. Cuts with $|C| \le 4$ are enumerated bottom up. An input has only the cut $\{v\}$. For a node $v = a \wedge b$ the cuts are formed as $C_a \cup C_b$ for all pairs of cuts of the inputs, if the union has at most 4 signals, plus the trivial cut $\{v\}$. A cut that contains another cut of the same node is discarded, and up to 8 smallest cuts are kept per node. The function of $v$ in terms of the cut leaves gives a 16-bit table, which is immediately looked up in the mapping.
+
+\textbf{Replacement rule.} Let $\mathrm{MFFC}_C(v)$ be the nodes of the cone of $v$ above cut $C$ that feed only $v$ (maximum fanout-free cone). After $v$ is replaced they become dead. The new circuit is built over the leaves with structural hashing: a gate with the same inputs that already exists in the circuit is reused and costs nothing. The gain estimate is
+\[
+  \Delta = |\mathrm{MFFC}_C(v)| - (\text{number of new gates}),
+\]
+where a reused node from $\mathrm{MFFC}_C(v)$ itself also counts as new, because it has to stay after the replacement. Candidates with $\Delta > 0$ are checked exactly: the replacement is made on a copy, the copy goes through full structural hashing and compaction, and the replacement is accepted only if the number of active AND strictly decreased. The pass visits nodes in topological order and is repeated while it gives a gain, but at most 16 times. Each accepted replacement lowers the cost, so the process terminates.
+
+\begin{example}[: rewriting a 4-input cut]
+Let node $v$ compute $f = ab \lor ac \lor ad$ the way evolution might have built it: three products and two ORs (each OR in an AIG is an AND with inversions). That is 5 AND (fig.~\ref{th:rewrite-fig}, left). The cut is $C = \{a, b, c, d\}$. The table of $f$ on 16 rows ($t = a + 2b + 4c + 8d$) has ones in the odd rows except $t = 1$: this is \hex{AAA8}.
+
+The mapping gives the class of $f$ and the transform. The minimum circuit of this class has 3 AND: $f = a \wedge \lnot(\lnot b \wedge \lnot c \wedge \lnot d)$. It cannot be smaller, because $f$ depends on 4 variables and each AND joins only two signals.
+
+The gain depends on who else reads the nodes of the old cone:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+case & $|\mathrm{MFFC}_C(v)|$ & new gates & $\Delta$\\
+\midrule
+all 5 nodes feed only $v$ & 5 & 3 & $+2$\\
+$g_1 = a \wedge b$ is also read by another node & 4 & 3 & $+1$\\
+$g_1$ and $g_2$ are read by other nodes & 3 & 3 & $0$, no replacement\\
+\bottomrule
+\end{tabular}
+\end{center}
+A node read by something outside the cone stays alive after the replacement, so removing it from the cone gains nothing.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \n/\y in {a/1.5,b/0.75,c/0,d/-0.75} { \node[t4in] (L\n) at (0,\y) {$\n$}; }
+  \node[t4gate] (g1) at (1.4,1.2) {$g_1$};
+  \node[t4gate] (g2) at (1.4,0.2) {$g_2$};
+  \node[t4gate] (g3) at (1.4,-0.8) {$g_3$};
+  \node[t4gate] (u) at (2.6,0.7) {$u$};
+  \node[t4gate] (v) at (3.8,0) {$v$};
+  \draw[t4arr] (La) -- (g1); \draw[t4arr] (Lb) -- (g1);
+  \draw[t4arr] (La) -- (g2); \draw[t4arr] (Lc) -- (g2);
+  \draw[t4arr] (La) -- (g3); \draw[t4arr] (Ld) -- (g3);
+  \draw[t4neg] (g1) -- (u); \draw[t4neg] (g2) -- (u);
+  \draw[t4arr] (u) -- (v); \draw[t4neg] (g3) -- (v);
+  \draw[t4neg] (v) -- ++(0.9,0) node[right,font=\small] {$f$};
+  \begin{scope}[on background layer]
+    \node[fill=accent!12,rounded corners=4pt,fit=(g1)(g2)(g3)(u)(v),inner sep=4pt,label={[font=\scriptsize]above:$\mathrm{MFFC}_C(v)$: 5 AND}] {};
+  \end{scope}
+  \draw[t4arr,very thick,accent] (5.3,0.3) -- node[above,font=\scriptsize,text=black] {$\Delta = 5 - 3$} (6.6,0.3);
+  \foreach \n/\y in {a/1.5,b/0.75,c/0,d/-0.75} { \node[t4in] (R\n) at (7.2,\y) {$\n$}; }
+  \node[t4gate] (p) at (8.5,0.4) {$p$};
+  \node[t4gate] (q) at (9.6,-0.2) {$q$};
+  \node[t4gate] (w) at (10.8,0.6) {$v'$};
+  \draw[t4neg] (Rb) -- (p); \draw[t4neg] (Rc) -- (p);
+  \draw[t4arr] (p) -- (q); \draw[t4neg] (Rd) -- (q);
+  \draw[t4arr] (Ra) -- (w); \draw[t4neg] (q) -- (w);
+  \draw[t4arr] (w) -- ++(0.9,0) node[right,font=\small] {$f$};
+\end{tikzpicture}
+\caption{Rewriting the cut $\{a,b,c,d\}$. Left: $f = ab \lor ac \lor ad$ with 5 AND: $u = \lnot g_1 \wedge \lnot g_2$, $v = u \wedge \lnot g_3$, $f = \lnot v$. Right: the circuit from the class table: $p = \lnot b \wedge \lnot c$, $q = p \wedge \lnot d$, $f = a \wedge \lnot q$. A dashed line means inversion.}\label{th:rewrite-fig}
+\end{figure}
+
+\textbf{Correctness.} The cut table is exact: it is the function of $v$ in terms of the leaves on all $2^{|C|}$ vectors, with no don't-cares. Therefore the replacement preserves the function of every signal of the circuit on all inputs, and neither the problem nor the row sample affects it. After the pass the circuit is compared once more with the initial simulation on all $2^n$ input vectors for $n \le 20$ and on 65\,536 random vectors for larger $n$; on a mismatch the result is discarded.
+
+\textbf{Relation to ABC and to windows.} ABC \texttt{rewrite} stores several good structures per class and chooses the one that shares more nodes with the circuit; here there is one minimum circuit per class. The advantage of rewriting is speed: the table is precomputed, and a pass over a circuit of a hundred AND takes milliseconds. The windows from section~\ref{th:window} have up to 6--8 leaves, several roots and don't-cares, so they find replacements that 4-input cuts do not see, but each window is solved by a separate SAT call, and a window pass takes seconds. So rewriting goes first: it removes simple redundancy, and the windows work on a smaller circuit. After the windows, rewriting runs once more, because the new structure gives new cuts.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & rewriting \texttt{rewrite4} & window replacement\\
+\midrule
+piece inputs & exactly 4 cut leaves & up to 6 (up to 8 in the build)\\
+piece outputs & 1 & several roots\\
+don't-cares & none, the replacement is exact & SDC and ODC\\
+source of the replacement & precomputed table of 222 classes & SAT for each window\\
+pass time & milliseconds & seconds\\
+check & simulation of the whole circuit & all outputs on all rows\\
+\bottomrule
+\end{tabular}
+\caption{Two ways to compress a correct circuit.}\label{th:rw-vs-win}
+\end{table}
+
+\subsection{Window replacement with don't-cares}\label{th:window}
+
+\textbf{Window.} Let $W$ be a set of active nodes, $L$ the boundary (signals outside $W$ that are read by nodes of $W$), and $O \subseteq W$ the roots (nodes of $W$ that are read by nodes outside $W$ or by circuit outputs). The window must be \emph{convex}: no boundary signal depends on nodes of $W$, so there is no path that leaves $W$ and comes back into it (the same closure condition as in section~\ref{th:windows}). Then the value of every node of $W$ depends only on the values of $L$, because all inputs of nodes of $W$ lie in $W \cup L$.
+
+\textbf{Don't-cares.} Row $t$ feeds the boundary with the vector $\pi_t = (c_\ell(t))_{\ell \in L}$. The set
+\[
+  P = \{\pi_t : t = 0, \dots, R - 1\} \subseteq \{0,1\}^{|L|}
+\]
+can be much smaller than $2^{|L|}$: some combinations of boundary signals never occur, because the boundary signals depend on the same problem inputs. For a root $o \in O$ the function $g_o : P \to \{0,1\}$, $g_o(\pi_t) = c_o(t)$, is well defined, and on $\{0,1\}^{|L|} \setminus P$ its value is a don't-care.
+
+\begin{example}[: a window and the set $P$]
+The circuit has inputs $x_0, x_1, x_2$ (8 rows). The window boundary consists of three signals: $\ell_1 = x_0 \wedge x_1$, $\ell_2 = x_0 \lor x_1$, $\ell_3 = x_2$. The window $W = \{w, o\}$ has two nodes: $w = \ell_1 \wedge \ell_2$ and the root $o = w \wedge \ell_3$ (fig.~\ref{th:window-fig}).
+
+\begin{center}\small
+\begin{tabular}{@{}c ccc ccc c@{}}
+\toprule
+row $t$ & $x_2$ & $x_1$ & $x_0$ & $\ell_1$ & $\ell_2$ & $\ell_3$ & $o$\\
+\midrule
+0 & 0 & 0 & 0 & 0 & 0 & 0 & 0\\
+1 & 0 & 0 & 1 & 0 & 1 & 0 & 0\\
+2 & 0 & 1 & 0 & 0 & 1 & 0 & 0\\
+3 & 0 & 1 & 1 & 1 & 1 & 0 & 0\\
+4 & 1 & 0 & 0 & 0 & 0 & 1 & 0\\
+5 & 1 & 0 & 1 & 0 & 1 & 1 & 0\\
+6 & 1 & 1 & 0 & 0 & 1 & 1 & 0\\
+7 & 1 & 1 & 1 & 1 & 1 & 1 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Boundary vectors $(\ell_1, \ell_2, \ell_3)$ that occur, and those that never occur:
+\begin{center}\small
+\begin{tabular}{@{}l cccccccc@{}}
+\toprule
+$(\ell_1\ell_2\ell_3)$ & 000 & 001 & 010 & 011 & 100 & 101 & 110 & 111\\
+\midrule
+in $P$? & yes & yes & yes & yes & \cellcolor{black!10}no & \cellcolor{black!10}no & yes & yes\\
+$g_o$ & 0 & 0 & 0 & 0 & \cellcolor{black!10}$*$ & \cellcolor{black!10}$*$ & 0 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+The combination $\ell_1 = 1$, $\ell_2 = 0$ is impossible: if both inputs are 1, their OR is also 1. Hence $|P| = 6$ out of 8, and on two vectors the root value is a don't-care ($*$). SAT now searches for a circuit over $\ell_1, \ell_2, \ell_3$ that gives $g_o$ only on the six vectors of $P$. The answer is $o' = \ell_1 \wedge \ell_3$, one gate instead of two. On vector 101 the new circuit gives 1 and the old one 0, but this vector never appears on the boundary, so no circuit output changes. These are the satisfiability don't-cares of the window inputs (SDC).
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[t4in] (x0) at (0,1.2) {$x_0$};
+  \node[t4in] (x1) at (0,0.3) {$x_1$};
+  \node[t4in] (x2) at (0,-0.8) {$x_2$};
+  \node[t4gate,label={[font=\scriptsize]above:$\ell_1$}] (l1) at (1.5,1.3) {$\wedge$};
+  \node[t4gate,label={[font=\scriptsize]below:$\ell_2$}] (l2) at (1.5,0.2) {$\vee$};
+  \draw[t4arr] (x0) -- (l1); \draw[t4arr] (x1) -- (l1);
+  \draw[t4arr] (x0) -- (l2); \draw[t4arr] (x1) -- (l2);
+  \node[t4gate,fill=accent!20] (w) at (3.3,0.8) {$w$};
+  \node[t4gate,fill=accent!20] (o) at (4.6,0.1) {$o$};
+  \draw[t4arr] (l1) -- (w); \draw[t4arr] (l2) -- (w);
+  \draw[t4arr] (w) -- (o); \draw[t4arr] (x2) -- node[pos=0.3,below,font=\scriptsize] {$\ell_3 = x_2$} (o);
+  \draw[t4arr] (o) -- ++(1.2,0) node[right,font=\small] {to the rest of the circuit};
+  \begin{scope}[on background layer]
+    \node[draw=accent,dashed,rounded corners=4pt,fill=accent!5,fit=(w)(o),inner sep=6pt,label={[font=\scriptsize]above:window $W$, $|W| = 2$}] {};
+  \end{scope}
+  \draw[densely dotted,thick,red!60!black] (2.35,1.9) -- (2.35,-1.25) node[below,font=\scriptsize,text=black] {boundary $L = \{\ell_1,\ell_2,\ell_3\}$};
+  \node[font=\scriptsize,anchor=north] at (4.6,-0.35) {root $O = \{o\}$};
+\end{tikzpicture}
+\caption{The window from the example. Node $\ell_2$ is an OR, which in an AIG is one AND with inversions: $\ell_2 = \lnot(\lnot x_0 \wedge \lnot x_1)$. The dotted line shows the boundary: the window sees everything to its left only as the values of $\ell_1, \ell_2, \ell_3$.}\label{th:window-fig}
+\end{figure}
+
+\textbf{Subproblem.} Find the smallest number $k$ of gates with inputs $L$ that implement all $g_o$, $o \in O$, on the vectors of $P$, each root with a free inversion. This is $\Phi_k$ with $n = |L|$ inputs, $|P|$ rows and $|O|$ outputs. If $k < |W|$, the window is replaced: root $o$ becomes a new signal with polarity $\pi_o$, and every reference to $o$ gets inversion $\pi_o$.
+
+\textbf{Lemma.} Window replacement does not change any column outside the window.
+
+\emph{Proof.} Take any row $t$. The boundary signals have the same values before and after the replacement, because by convexity they do not depend on $W$. The graph after the replacement is acyclic: the new gates read only the boundary, the boundary does not depend on $W$, and the consumers of the roots outside $W$ read the new gates. So the circuit can be sorted topologically again, and the address order becomes valid again. Hence the boundary feeds $\pi_t \in P$, and the new root gives $g_o(\pi_t) = c_o(t)$. Every node outside $W$ sees the same input values, and by induction in topological order all columns outside $W$, including the circuit outputs, do not change. \hfill\rule{0.7ex}{0.7ex}
+
+\textbf{Observability don't-cares (implemented, \texttt{EE\_LOCAL\_ODC} $= 2$).} The set $P$ gives the don't-cares of the window inputs (satisfiability don't-cares, SDC). There is a second kind: row $t$ is a don't-care for root $o$ if inverting $c_o(t)$ changes no circuit output in that row (observability don't-cares, ODC). The observability mask of a root is computed directly: the root column is inverted, the nodes after it are re-simulated in topological order, and the differences of the output columns are combined with OR. For a window, the union of the masks of all roots is taken, and a row where no root is observable does not enter $P$. A boundary vector stays in $P$ if at least one row with it is observable. If no observable row is left, the window is discarded.
+
+\begin{example}[: observability mask]
+Suppose root $o$ reaches an output only through the gate $y = o \wedge s$, where $s$ is another signal of the circuit. We invert the column of $o$ and re-simulate:
+\begin{center}\small
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+row & $s$ & $o$ & $y$ & $\lnot o$ & $y$ after inversion & mask of $o$\\
+\midrule
+0 & 0 & 0 & 0 & 1 & 0 & \cellcolor{black!10}0\\
+1 & 0 & 1 & 0 & 0 & 0 & \cellcolor{black!10}0\\
+2 & 1 & 0 & 0 & 1 & 1 & 1\\
+3 & 1 & 1 & 1 & 0 & 0 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+In rows 0 and 1 the output did not change: there $s = 0$, and $y = 0$ for any $o$. These rows are don't-cares for $o$, and SAT may put any root value in them. The mask equals the XOR of the old and new output column; for several outputs the masks are combined with OR.
+\end{example}
+
+The lemma above does not hold for ODC: the root columns may change on don't-care rows after the replacement, and with them the columns beyond the window. For a single root the outputs still do not change, by the definition of ODC. For several roots this fails: a row where each root on its own is unobservable may become observable if two roots change together. Therefore each replacement is accepted only after all circuit outputs on all rows match the outputs before the replacement, and a replacement that breaks the circuit is rolled back. With \texttt{EE\_LOCAL\_ODC} $= 1$, ODC are used only for windows with one root, where this is safe without a check. Test on a circuit with 389 AND: with ODC the pass gave 124 AND, without them 128, and it was faster, because the formulas have fewer rows.
+
+\begin{example}[: why several roots need a check]
+A window has two roots $o_1$, $o_2$, and the output is $y = o_1 \lor o_2$. In a row where $o_1 = o_2 = 1$:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+what changed & $o_1$ & $o_2$ & $y$\\
+\midrule
+nothing & 1 & 1 & 1\\
+only $o_1$ & 0 & 1 & 1\\
+only $o_2$ & 1 & 0 & 1\\
+both & 0 & 0 & \cellcolor{red!12}0\\
+\bottomrule
+\end{tabular}
+\end{center}
+Each root on its own is unobservable, so the masks of both roots are 0 here, and the row drops out of $P$. A window replacement can change both roots together, and then the output changes. Therefore after each replacement the program simulates the whole circuit and compares all outputs on all rows with the outputs before the replacement. If even one bit differs, the replacement is rolled back.
+\end{example}
+
+\textbf{Comparison with known methods.} ABC rewriting takes 4-input cuts with one root and substitutes a precomputed optimal circuit of the NPN class (Mishchenko, Chatterjee, Brayton, 2006). Here a window has up to 6 inputs (up to 8 in the build) and several roots, all roots are minimised together with shared gates, and both satisfiability and observability don't-cares are taken into account. The idea itself is known: SAT-based improvement of subcircuits (SLIM) in Kulikov, Pechenev, Slezkin (2022), and cut rewriting by exact synthesis with don't-cares and a cache in Riener et al. (2019). The ABC command \texttt{mfs} optimises a node in a window with both kinds of don't-cares using SAT and interpolation (Mishchenko et al., 2009), but it does not search for a minimum multi-gate replacement. Exact synthesis costs time: SAT solves each window separately, and the time grows fast with the number of gates (according to Kulikov et al., up to 6 gates usually take less than a minute, 7--12 gates take hours), so by default a window is limited to $|L| \le 6$ and $|W| \le 8$.
+
+\textbf{Wider windows.} The build can raise the limit to $|L| \le 8$. The window function is then defined on $2^8 = 256$ boundary vectors, and $P$ together with all $g_o$ takes 256 bits each. The lemma does not depend on the width. Only the cost changes: the formula $\Phi_k$ grows with $|L|$ and $|P|$, and for $|L| > 6$ the canonical form is searched among a limited number of leaf permutations and inversions. Therefore for such windows the cache key is semi-canonical (equal functions may give different keys; a wrong answer is impossible, because the key describes exactly the stored function), and the search over $k$ gets a smaller budget: the goal is to find a satisfiable $k < |W|$, and proving minimality is optional here.
+
+\subsection{Optimisation pass}\label{th:local-pass}
+
+\begin{enumerate}[label=\arabic*.]
+  \item Compute the columns of all signals on $R$ rows.
+  \item For each wrong output, find a patch with $k = 1, 2, \dots, K_{\max}$ and add it.
+  \item For each size $s = 8, 7, \dots, 3$ and each node $v$, grow from $v$ a window of exactly $s$ nodes by breadth-first search over inputs and consumers; a window is discarded if its boundary has more than 6 signals or it is not convex.
+  \item For each new window, solve the subproblems with $k = |W| - 1, |W| - 2, \dots$ until the first UNSAT or ``unknown'' answer, and remember the smallest satisfiable $k$. Windows are solved in parallel. The answer is cached by a hash of the boundary columns on $P$ and the target columns of the roots; the cache is saved to a file and survives between runs.
+  \item Apply the replacements found: replace the window, compact the circuit, and accept the replacement only if the cost strictly dropped and all outputs match on all rows; then recompute the columns.
+  \item Repeat steps 3--5 until the pass stops shrinking the circuit. The budget is $10^4$ conflicts per formula at first, then $10^5$; 30~s per pass over one circuit (\texttt{EE\_LOCAL\_SECONDS}, previously 180~s), 120~s for the whole stage (\texttt{EE\_SAT\_SECONDS}, previously 600~s).
+\end{enumerate}
+The search over $k$ goes from the top down, so, as explained in section~\ref{th:sat}, the $k$ found is not necessarily minimal for the window: $\Phi_k$ with $k > k^*$ may be unsatisfiable because of S1 and S2. This is enough for optimisation, because each accepted replacement strictly lowers the cost, and the pass terminates. The result is correct by the lemma and by the check, and the patch is checked on all rows by construction.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=4mm and 6mm]
+  \node[t4box] (cols) {1. columns\\on $R$ rows};
+  \node[t4box,right=of cols] (patch) {2. patch\\wrong outputs};
+  \node[t4box,right=of patch] (grow) {3. windows\\$s = 8, \dots, 3$};
+  \node[t4box,right=of grow] (solve) {4. SAT for\\$k = |W|{-}1, \dots$};
+  \node[t4box,below=8mm of solve] (apply) {5. replace and check\\all outputs};
+  \node[t4dec,left=10mm of apply] (gain) {circuit\\smaller?};
+  \node[t4ok,left=10mm of gain] (end) {end\\of pass};
+  \draw[t4arr] (cols) -- (patch);
+  \draw[t4arr] (patch) -- (grow);
+  \draw[t4arr] (grow) -- (solve);
+  \draw[t4arr] (solve) -- (apply);
+  \draw[t4arr] (apply) -- (gain);
+  \draw[t4arr] (gain) -- node[above,font=\scriptsize] {no} (end);
+  \draw[t4arr] (gain) -- node[left,font=\scriptsize,align=right] {yes, recompute\\columns} (grow.south);
+\end{tikzpicture}
+\caption{A local optimisation pass over one circuit (steps 1--6).}\label{th:pass-fig}
+\end{figure}
+
+\textbf{Place in the round.} After the gate stage, the pass is applied to every run that is missing at most 256 bits (\texttt{EE\_LOCAL\_SAT\_WRONG}); solved runs are included too (they miss 0). The result is accepted if the number of correct bits is not lower and, at an equal number, the cost is strictly lower. Fixed unsolved circuits become solutions of the round. Repair of copies after the fanout (section~\ref{th:fanout}) has a wider threshold: a patch is given to copies missing at most $\max(B/8,\ 256)$ bits, where $B$ is the number of bits in the table, that is, the number of outputs times the number of rows. Repair of all copies gets 10~s (\texttt{EE\_FANOUT\_REPAIR\_SECONDS}).
+
+\textbf{Two phases of the stage (implemented, \texttt{EE\_SAT\_PHASES} $= 1$).} First \texttt{rewrite4} goes through all distinct circuits; this takes milliseconds and does not count towards the stage time limit (\texttt{EE\_SAT\_REWRITE\_FIRST}). Then phase A gives windows only to correct circuits, starting from the cheapest, and phase B gives the patch to incorrect ones. If there are incorrect circuits, phase A gets $60\,\%$ of the stage time (\texttt{EE\_SAT\_SHARE}) and phase B the rest; otherwise all the time goes to phase A. Circuits that remain incorrect get no windows: such compression wasted time and destroyed the structure needed for repair. A circuit that the patch made correct still goes through windows within its share of time. From 4 circuits on (\texttt{EE\_SAT\_ACROSS}) a phase runs in parallel over circuits, one circuit per thread, the windows of one circuit are solved sequentially, and the window cache is shared by all threads. Each circuit gets a fair share of the remaining time: $(t_{\mathrm{end}} - t)\cdot \min(W, n_{\mathrm{rest}}) / n_{\mathrm{rest}}$, at least 30~s (\texttt{EE\_SAT\_MIN\_SHARE}); the cheapest circuit of phase A gets a double share. For the patch there is a shared cache of lower bounds keyed by the pair ``fanout leader, output'' (\texttt{EE\_PATCH\_FLOOR}): if $k$ already turned out UNSAT on a copy of the same leader, a sibling copy starts from $k+1$, and if the budget was exhausted, the siblings try that size at most once. The bound is heuristic, because the copies have different destroyed cones.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=0.11cm,y=1cm]
+  \fill[black!15] (-9,0) rectangle (-1,0.7);
+  \node[font=\scriptsize,align=center] at (-5,0.35) {rewrite4};
+  \fill[accent!35] (0,0) rectangle (72,0.7);
+  \node[font=\small,align=center] at (36,0.35) {phase A: windows for correct circuits (60\,\%, 72~s)};
+  \fill[orange!30] (72,0) rectangle (120,0.7);
+  \node[font=\small,align=center] at (96,0.35) {phase B: patch (48~s)};
+  \draw (0,0) rectangle (120,0.7);
+  \foreach \t in {0,30,60,72,90,120} { \draw (\t,0) -- (\t,-0.12) node[below,font=\scriptsize] {\t}; }
+  \node[font=\scriptsize,anchor=west] at (122,-0.3) {s};
+  \node[font=\scriptsize,text=black!70,anchor=east] at (-1.5,-0.35) {ms, outside the limit};
+  \fill[accent!35] (0,-1.6) rectangle (120,-0.9);
+  \draw (0,-1.6) rectangle (120,-0.9);
+  \node[font=\small] at (60,-1.25) {phase A: the whole stage time (no incorrect circuits)};
+  \fill[black!15] (-9,-1.6) rectangle (-1,-0.9);
+  \node[font=\scriptsize] at (-5,-1.25) {rewrite4};
+\end{tikzpicture}
+\caption{Allocation of the 120~s SAT stage (\texttt{EE\_SAT\_SECONDS}). Top: the case with incorrect circuits; bottom: all circuits are correct. Within a phase each circuit gets a share of the remaining time, but at least 30~s.}\label{th:phases-fig}
+\end{figure}
+
+\begin{example}[: time share of one circuit]
+Let phase A have 72~s, $W = 16$ threads, and $n_{\mathrm{rest}} = 40$ correct circuits. The second cheapest circuit at the start of the phase gets $72 \cdot \min(16, 40)/40 = 28.8$~s, and this share is raised to the minimum of 30~s. The cheapest circuit gets a double share, 57.6~s. When 20~s and 10 circuits are left before the end of the phase, the share is $20 \cdot 10/10 = 20$~s; the 30~s minimum would raise it, but a share never exceeds the remaining time, so the circuit gets 20~s.
+\end{example}
+
+We patch all nearly solved runs together with the best one. The reason is the fitness order. Accuracy ranks above cost, so the first solution found, even a large one, pushed out small nearly solved circuits: migration (enabled at that time) copied it into worse runs, and the seeds of the next round were solutions and only two elites. On DIV3 this was seen directly: a run in which a 50-node solution was found early in the first round got stuck at 48, while a run without an early solution got 39 by patching a small circuit and reached 33. Patching all nearly solved circuits gives the small ones a chance to become solutions in the same round. After that the round proceeds as usual: mining, rewriting and the seeds of the next round already see the optimised circuits.
+
+\section{Recursive optimisation of subcircuits (plan)}\label{th:recursive}
+
+\textbf{Motivation.} Evolution of the whole circuit works well up to a few dozen nodes. On ex60 (64 AND) it still finds new solutions, but on contest problems with hundreds and thousands of nodes each mutation changes a tiny fraction of the circuit, and each evaluation costs a pass over a large cone. The exact windows from section~\ref{th:window} are fast but limited to 6--8 leaves and 8 nodes, because SAT grows exponentially. Between these scales there is a gap: subcircuits of 16--32 nodes. For evolution these are small problems, and exact synthesis no longer reaches them.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[t4arr] (0,0) -- (12.2,0) node[right,font=\scriptsize] {nodes};
+  \foreach \x/\l in {0.5/1,2.5/8,4.5/32,6.5/100,8.5/1000,10.5/10^4} { \draw (\x,0.08) -- (\x,-0.08) node[below,font=\scriptsize] {$\l$}; }
+  \fill[accent!35] (0.5,0.25) rectangle (2.5,0.65); \node[font=\scriptsize] at (1.5,0.45) {SAT windows};
+  \fill[orange!30] (0.5,0.8) rectangle (6.0,1.2); \node[font=\scriptsize] at (3.25,1.0) {evolution of the whole circuit};
+  \fill[black!8] (2.5,1.35) rectangle (4.5,1.75); \draw[dashed] (2.5,1.35) rectangle (4.5,1.75);
+  \node[font=\scriptsize] at (3.5,1.55) {gap 16--32};
+  \fill[black!10] (6.5,0.25) rectangle (11.5,0.65); \node[font=\scriptsize] at (9.0,0.45) {contest problems};
+\end{tikzpicture}
+\caption{Scales (schematic logarithmic axis). Recursive optimisation is meant to close the gap between SAT windows and evolution of the whole circuit.}\label{th:rec-scale-fig}
+\end{figure}
+
+The idea: cut a connected subcircuit out of the circuit, formulate a separate problem with a truth table for it, optimise this problem with the same CGP, and insert the result back if it is smaller. Subcircuits grow in levels: first small blocks, then windows made of several already optimised blocks, and so on up to the whole circuit.
+
+\textbf{What is already implemented.} Two recursive ways to build the \emph{first} circuit already exist in the code: the output chain and the Shannon expansion. Both are described in the section on decomposition by outputs (section~\ref{th:decompose}). The plan in this section concerns a different task: recursive compression of a circuit that is already correct. It is not implemented yet. One more planned recursive method, Curtis decomposition, is described in section~\ref{th:rec-curtis}.
+
+\subsection{A subcircuit and its table}\label{th:rec-table}
+
+Let $W$ be a convex set of active nodes (section~\ref{th:window}), $L$ its boundary and $O$ its roots. The circuit is simulated on all $R$ rows of the problem, and row $t$ feeds the boundary with the vector $\pi_t$. The table of the subcircuit consists of the distinct vectors
+\[
+  P = \{\pi_t : t = 0, \dots, R-1\}, \qquad |P| \le \min\bigl(R, 2^{|L|}\bigr),
+\]
+and for each root $o \in O$ the target is $g_o(\pi) = c_o(t)$ for $\pi = \pi_t$. The remaining $2^{|L|} - |P|$ boundary vectors are don't-cares (SDC). This is the same subproblem as for a window, only larger: the boundary may have 10--20 signals, because the table contains only the boundary vectors that actually occur. For ex60 with $R = 4096$ rows even a subcircuit with 20 leaves has at most 4096 rows.
+
+\textbf{Corollary of the lemma from section~\ref{th:window}.} If a new subcircuit $W'$ over the same leaves $L$ gives $g_o$ on all vectors of $P$, then replacing $W$ with $W'$ does not change any column outside $W$. The proof is word for word the same: the boundary does not depend on $W$, so it feeds the same $\pi_t$, and the roots give the same values on them. Hence the correctness of the replacement does not depend on how $W'$ was found, whether by exact SAT or by evolution.
+
+\textbf{Problems without a full table.} If the problem has more inputs than the full-table limit (section~\ref{th:cegis}), $P$ is taken from the row sample, and the replacement is checked with a miter of the whole circuit against the old one. A counterexample is added to the sample, and the subproblem is solved again.
+
+\subsection{Observability don't-cares}\label{th:rec-odc}
+
+Row $t$ is a don't-care for root $o$ if inverting $c_o(t)$ changes no circuit output in that row (ODC). Then $g_o(\pi_t)$ need not be respected, and the subproblem gets even more freedom. We already compute ODC in resubstitution (section~\ref{th:resub}) and in the SAT windows (section~\ref{th:window}), where the masks of several roots are combined and each replacement is checked on all rows.
+
+\textbf{A trap in parallel work.} ODC are computed on the current circuit. Suppose two subcircuits $W_1$ and $W_2$ are optimised at the same time, and $W_1$ used ODC. Then the columns of its roots change in some rows. If $W_2$ reads these roots as its boundary, its set $P$ changes, and the replacement of $W_2$ may break the circuit. Even when the boundaries do not intersect, the ODC of a row for $W_2$ may have depended on the logic of $W_1$ downstream. Hence the rule:
+\begin{itemize}
+  \item parallel subcircuits of one level use only SDC; then by the lemma each replacement preserves all columns outside itself, and the replacements can be applied together in any order;
+  \item ODC are allowed only in sequential mode, where each replacement is applied to the circuit on which it was computed, or in parallel with a check of the merged circuit and rollback of any replacement that breaks it.
+\end{itemize}
+
+\textbf{Claim.} Let $W_1, \dots, W_q$ be pairwise disjoint convex subcircuits, each replaced with $W'_i$ that gives its targets on its own $P_i$ without ODC. If the graph is acyclic after all replacements, then no circuit output changes.
+
+\emph{Proof.} Replace the subcircuits one at a time. By the lemma the first replacement preserves all columns outside $W_1$, including the boundaries and roots of the other subcircuits. Hence for $W_2$ the boundary again feeds the same vectors $P_2$, and its replacement also preserves all columns outside $W_2$. By induction the outputs are the same after $q$ replacements. Acyclicity is needed for the circuit to remain a circuit: two subcircuits, each convex on its own, can form a cycle through each other if $W_1$ reads a root of $W_2$ and $W_2$ reads a root of $W_1$ through other nodes. This case is rejected during partitioning. \hfill\rule{0.7ex}{0.7ex}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[draw,rounded corners,fill=accent!12,minimum width=1.8cm,minimum height=1cm,font=\small] (A) at (0,0) {$W_1$};
+  \node[draw,rounded corners,fill=accent!12,minimum width=1.8cm,minimum height=1cm,font=\small] (B) at (3.2,0) {$W_2$};
+  \draw[t4arr] (A.north east) to[bend left=30] node[above,font=\scriptsize] {root of $W_1$ $\to$ boundary of $W_2$} (B.north west);
+  \draw[t4arr] (B.south west) to[bend left=30] node[below,font=\scriptsize] {root of $W_2$ $\to$ boundary of $W_1$} (A.south east);
+  \node[font=\small,align=left,anchor=west] at (5.2,0) {each is convex on its own,\\yet together they form a cycle:\\such blocks are merged into one};
+\end{tikzpicture}
+\caption{The case that the claim excludes by the acyclicity condition.}\label{th:rec-cycle-fig}
+\end{figure}
+
+\subsection{Partitioning the circuit}\label{th:rec-partition}
+
+The goal of the partition is few boundary signals and few roots. They determine the size of the subproblem: $|L|$ sets the number of inputs, $|O|$ the number of outputs, and the internal edges are what evolution can rebuild. Proposed greedy growth:
+\begin{enumerate}[label=\arabic*.]
+  \item Seed: the lowest node in topological order that is not yet covered.
+  \item Candidates: uncovered nodes adjacent to $W$ through an input or a consumer.
+  \item Add the candidate that increases $|L| + |O|$ the least; on a tie, the one with more edges into $W$.
+  \item If $W$ became non-convex, add the nodes on paths that leave $W$ and return into it, or reject the candidate.
+  \item Stop at $|W| = s_{\max}$ or when $|L|$ reaches the limit $L_{\max}$; a subcircuit smaller than $s_{\min}$ is merged with a neighbour.
+\end{enumerate}
+Seeds are taken in turn until all nodes are covered. Proposed limits: $s_{\min} = 16$, $s_{\max} = 32$, $L_{\max} = 20$. The partition gives disjoint convex blocks, and the block graph must be acyclic (the condition of the claim); blocks that form a cycle are merged.
+
+\subsection{Recursion levels}\label{th:rec-levels}
+
+For a circuit of $N$ nodes, level $0$ has blocks of size $s \approx 16$--$32$. Level $\ell + 1$ merges $b$ neighbouring blocks of level $\ell$ (by the number of shared edges) into a window of size about $s\,b^{\ell+1}$. The number of levels is
+\[
+  \Lambda = \bigl\lceil \log_b (N / s) \bigr\rceil,
+\]
+for $N = 1000$, $s = 25$, $b = 4$ this gives $\Lambda = 3$; the top level is the whole circuit, that is, ordinary evolution from section~\ref{th:round}. The starting circuit of a window at level $\ell + 1$ consists of the already optimised blocks of level $\ell$, so evolution there looks for savings across block boundaries, which the blocks on their own do not see.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=0.36cm,y=1cm]
+  \foreach \i in {0,...,39} { \fill[accent!40] (\i*0.8,0) rectangle (\i*0.8+0.65,0.35); }
+  \node[font=\scriptsize,anchor=east] at (-0.4,0.17) {level 0: 40 blocks of $\approx 25$};
+  \foreach \i in {0,...,9} { \fill[accent!55] (\i*3.2,0.7) rectangle (\i*3.2+3.05,1.05); }
+  \node[font=\scriptsize,anchor=east] at (-0.4,0.87) {level 1: 10 windows of $\approx 100$};
+  \foreach \i in {0,1,2} { \fill[accent!70] (\i*10.67,1.4) rectangle (\i*10.67+10.5,1.75); }
+  \node[font=\scriptsize,anchor=east] at (-0.4,1.57) {level 2: $\approx 3$ windows of $\approx 400$};
+  \fill[accent!90] (0,2.1) rectangle (31.85,2.45);
+  \node[font=\scriptsize,anchor=east] at (-0.4,2.27) {level 3: the whole circuit, 1000};
+\end{tikzpicture}
+\caption{Levels for $N = 1000$, $s = 25$, $b = 4$ (plan). Each level covers the whole circuit, so the window sizes on a level sum to $N$.}\label{th:rec-levels-fig}
+\end{figure}
+
+\textbf{Cost of a level.} One generation of evolution on a subproblem costs about $|W| \cdot \lceil |P| / 64 \rceil$ word operations. On a level with disjoint windows $\sum |W| = N$, so with the same number of generations per window each level costs roughly the same, and the whole recursion costs about $\Lambda$ passes. Window tables on the lower levels are smaller than $R$ (boundary vectors repeat), so the bottom is cheaper.
+
+\subsection{Thread allocation}\label{th:rec-threads}
+
+A small subcircuit does not need 32 parallel runs: its search space is smaller, and a few lineages reach the same result. So threads are divided among the subcircuits of one level:
+\[
+  r(W) = \max\Bigl(r_{\min},\; \Bigl\lfloor \frac{T}{q_\ell} \Bigr\rfloor\Bigr), \qquad G(W) \propto |W|,
+\]
+where $T = 32$ runs (on 16 threads), $q_\ell$ is the number of subcircuits on the level, $r_{\min} = 4$ runs per subcircuit, and $G$ is the generation budget. If $q_\ell r_{\min} > T$, subcircuits go in batches of $T / r_{\min}$. On the bottom level this means, for example, 8 blocks with 4 runs each at the same time; on the top level, one window with all 32 runs. All runs of one subcircuit start from its current structure, like the seeds from section~\ref{th:round}, and have free cost and fanout, like ordinary runs.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+level & subcircuits $q_\ell$ & $\lfloor T/q_\ell \rfloor$ & runs per subcircuit $r$ & batches of $T/r_{\min} = 8$\\
+\midrule
+0 & 40 & 0 & 4 & 5\\
+1 & 10 & 3 & 4 & 2\\
+2 & 3 & 10 & 10 & 1\\
+3 & 1 & 32 & 32 & 1\\
+\bottomrule
+\end{tabular}
+\caption{Allocation of $T = 32$ runs by the formula above for the example $N = 1000$, $s = 25$, $b = 4$. This is a calculation for the plan, not a measurement.}\label{th:rec-threads-table}
+\end{table}
+
+\subsection{Accepting a replacement}\label{th:rec-accept}
+
+A new subcircuit is accepted if it is strictly smaller, or has the same cost and a smaller depth from leaves to roots (like the module replacement rule in the library). After each level the merged circuit is simulated on all $R$ rows and compared with the problem targets; for problems with a row sample, a miter is used as well. A replacement that breaks the circuit is rolled back; this is possible only through ODC or a cycle, so under the rules above the check is a safeguard.
+
+\subsection{What to change in the code}\label{th:rec-code}
+
+\begin{itemize}
+  \item \textbf{Don't-care row mask in fitness.} Currently evolution counts correct bits over the whole table. A subproblem with SDC has $|P|$ rows and needs no mask, while with ODC a mask per output is needed: a bit counts only where the row is not a don't-care for that output. This is the largest change to the existing code.
+  \item \textbf{Subproblem as a \texttt{Task}.} Boundary columns become inputs, root targets become outputs, and the rows are the vectors of $P$. Evolution, the patch, windows and fanout work on it unchanged.
+  \item \textbf{Partitioning, level merging and the thread scheduler.} New code.
+  \item \textbf{Inserting the result.} As for a window: new nodes over the leaves, roots with polarity, compaction.
+\end{itemize}
+
+\subsection{Curtis functional decomposition (plan)}\label{th:rec-curtis}
+
+The Ashenhurst--Curtis decomposition (Ashenhurst, 1957; Curtis, 1962) splits the inputs of a function $f$ into a \emph{bound} set $B$ and a \emph{free} set $A$ and looks for a representation
+\[
+  f(A, B) = F\bigl(A,\ g_1(B), \dots, g_c(B)\bigr).
+\]
+If $c < |B|$, the problem splits into two smaller ones: $c$ functions $g_j$ of $|B|$ inputs and a function $F$ of $|A| + c$ inputs. Each of them can be decomposed further in the same way, so the method is recursive.
+
+\textbf{Column multiplicity check.} The table of $f$ is written as a decomposition chart: a row gives the value of $A$, a column the value of $B$. The multiplicity $\mu$ is the number of distinct columns. Columns with identical contents can be encoded by the same value of $(g_1, \dots, g_c)$, so a decomposition with $c$ functions exists if and only if $\mu \le 2^c$. The check costs one pass over the table for each set $B$.
+
+\begin{example}[: multiplicity 2]
+Let $f(x_1, x_2, x_3, x_4)$ equal $x_3$ if $x_1 \ne x_2$, and $x_4$ otherwise. Take $B = \{x_1, x_2\}$, $A = \{x_3, x_4\}$:
+\begin{center}\small
+\begin{tabular}{@{}c cccc@{}}
+\toprule
+$x_3 x_4$ \textbackslash{} $x_1 x_2$ & 00 & 01 & 10 & 11\\
+\midrule
+00 & 0 & 0 & 0 & 0\\
+01 & 1 & 0 & 0 & 1\\
+10 & 0 & 1 & 1 & 0\\
+11 & 1 & 1 & 1 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+Columns 00 and 11 are identical (\texttt{0101}), and so are columns 01 and 10 (\texttt{0011}). Hence $\mu = 2$, and one function suffices: $g = x_1 \oplus x_2$, $f = F(x_3, x_4, g)$, where $F$ selects $x_3$ when $g = 1$ and $x_4$ when $g = 0$. Instead of a function of 4 variables we get two functions of 2 and 3 variables.
+\end{example}
+
+\textbf{How to fit this into the program.} For a problem with a table, sets $B$ of small size (for example, 3--6 inputs) are enumerated, and $\mu$ is computed for each. If $\lceil \log_2 \mu \rceil < |B|$, the functions $g_j$ and $F$ become separate problems for evolution or exact synthesis, and their circuits are connected. On a row sample some cells of the chart are unknown, and columns must then be compared for compatibility: they do not contradict each other wherever both are defined. The smallest $c$ is then given by a colouring of the column incompatibility graph. The choice of encoding for $g_j$ affects the cost of $F$, and this is a separate open question.
+
+\subsection{Open questions}\label{th:rec-open}
+
+\begin{itemize}
+  \item \textbf{ODC or only SDC.} Start with SDC (safe in parallel) and measure how much ODC give in sequential mode. For SAT windows ODC already gave a gain (on a circuit with 389 AND, 124 versus 128 without them), so they are worth counting on for subcircuits.
+  \item \textbf{Level budget.} How many generations per subcircuit node, and whether to stop a subcircuit that has not shrunk for several epochs.
+  \item \textbf{Limits $s$ and $L_{\max}$.} A larger limit allows more free changes, but makes the subproblem larger.
+  \item \textbf{Order of levels.} One bottom-up pass or a cycle (down and up again), as in multigrid methods.
+\end{itemize}
+
+\textbf{Relation to known methods.} Optimisation of large circuits through windows that CGP rebuilds separately is known from the work of the group at Brno University of Technology (Vašíček, Sekanina and others), where this is how CGP is scaled to thousands of gates. ABC does something similar without evolution: \texttt{mfs} and \texttt{resub} optimise nodes in windows with don't-cares, and \texttt{\&deepsyn} searches for window circuits stochastically. What is new here is the combination: levels built from already optimised blocks, the patch and fanout inside each subproblem, and thread allocation by subcircuit size.
+
+\section{Synthesis on a row sample and SAT verification}\label{th:cegis}
+
+The mechanism is implemented in \texttt{ee\_cegis.h} and in the stages of \texttt{main.c}. Its purpose is to go beyond the limit of the full truth table.
+
+\subsection{The full-table limit}
+
+A task with $n$ input bits has $R = 2^n$ rows, and a column takes $W = \max(1, R/64)$ words. Evaluating a genome costs about $W$ words per active node. At $n = 14$ (74181) this is 256 words, which is tolerable. A 16-bit adder with carry has $n = 33$ and $2^{33} \approx 8{,}6 \cdot 10^9$ rows; a 32-bit one has $n = 65$. Here the full table can be neither computed nor stored. Two things are needed: evaluation on a subset of the rows, and a proof of correctness that does not enumerate all rows.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+task & $n$ & rows $2^n$ & words per column\\
+\midrule
+DIV3 & 6 & 64 & 1\\
+ex56 (IWLS) & 12 & 4\,096 & 64\\
+74181 & 14 & 16\,384 & 256\\
+IWLS table, largest & 16 & 65\,536 & 1\,024\\
+16-bit adder & 33 & $\approx 8{,}6\cdot 10^9$ & $\approx 1{,}3 \cdot 10^8$\\
+\bottomrule
+\end{tabular}
+\caption{Cost of one full-table column. Evaluating a genome costs about this many words for each active node.}\label{th:words-table}
+\end{table}
+
+\subsection{The CEGIS scheme}
+
+The scheme is known as counterexample-guided inductive synthesis (CEGIS; Solar-Lezama et al., 2006). In circuit evolution, checking candidates with SAT instead of a table was applied by Vasicek and Sekanina (2011). The loop:
+\begin{enumerate}[label=\arabic*.]
+  \item \textbf{Specification.} Instead of a table, the task has a reference $S$: a circuit (netlist) that computes the required function, for example a ripple-carry adder. The reference does not have to be small; it is needed only to compute the correct answer on a row and to build the SAT formula.
+  \item \textbf{Sample.} A set of rows $\Omega \subset \{0,1\}^n$, $|\Omega| = N$. Input and target columns are built on $\Omega$ only; evolution, the fan, and mining all work as they do now, only with $R = N$.
+  \item \textbf{Verification.} When a circuit $C$ is correct on all of $\Omega$, SAT checks whether it is correct on all $2^n$ rows.
+  \item \textbf{Counterexample.} If it is not, SAT returns a row $x^{*}$ where $C$ is wrong. The row is added to $\Omega$, and the search continues.
+\end{enumerate}
+If $n \le$ \texttt{EE\_TASK\_MAX\_BITS}, the task uses the full table by default: then $\Omega$ is the whole set of rows, and verification is redundant. The exception is described in the next subsection.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=5mm and 9mm]
+  \node[t4box] (omega) {sample $\Omega$\\($N$ rows)};
+  \node[t4box,right=of omega] (evo) {evolution\\on $\Omega$};
+  \node[t4dec,right=of evo] (ok) {correct\\on $\Omega$?};
+  \node[t4box,right=of ok] (ver) {verification:\\miter or\\full table};
+  \node[t4ok,below=7mm of ver] (done) {solution\\proved};
+  \node[t4box,below=7mm of evo] (cex) {add $x^*$ (and neighbours)\\to $\Omega$, re-evaluate runs};
+  \draw[t4arr] (omega) -- (evo);
+  \draw[t4arr] (evo) -- (ok);
+  \draw[t4arr] (ok) -- node[above,font=\scriptsize] {yes} (ver);
+  \draw[t4arr] (ok.north) -- ++(0,0.45) -| node[pos=0.25,above,font=\scriptsize] {no, keep searching} (evo.north);
+  \draw[t4arr] (ver) -- node[right,font=\scriptsize] {equal} (done);
+  \draw[t4arr] ([xshift=2mm]ver.south west) |- node[pos=0.75,below,font=\scriptsize] {counterexample $x^*$} (cex.east);
+  \draw[t4arr] (cex.west) -| (omega.south);
+\end{tikzpicture}
+\caption{The CEGIS loop. Evolution sees only the rows of $\Omega$; correctness on all $2^n$ rows is proved by a separate verification.}\label{th:cegis-fig}
+\end{figure}
+
+\subsection{Sampling from a full table}\label{th:cegis-table}
+
+IWLS tasks are given as tables with up to 16 inputs, that is, up to 65\,536 rows, and they have no reference circuit for a miter. The full table is feasible here but slow: evaluating a genome costs 1024 words per node, and evolution on ex56 (12 inputs) spent over 20~min on decomposition alone. For such tasks the CEGIS loop therefore works with the table in place of a reference.
+\begin{itemize}
+  \item If a task has at least \texttt{EE\_SAMPLE\_FROM\_BITS} inputs (0 by default, meaning disabled; 11 in the IWLS build) and a full table, the program keeps a copy of the table, and evolution receives a sample $\Omega$ of 256 rows, which may grow to 2048.
+  \item Targets for sample rows are taken from this copy by row index; no reference is needed for this.
+  \item Verifying a candidate is a simulation on all table rows instead of a miter. It always gives an exact answer (equal, or the first differing row), and that row becomes a counterexample together with its $n$ neighbours, as in ordinary CEGIS.
+  \item In addition, up to 64 wrong rows (\texttt{EE\_TABLE\_BATCH}) are added to the sample at once, spread evenly among all wrong rows of the candidate (\texttt{ee\_table\_wrong}). They are pinned and never removed from the sample, and no neighbours are added for them.
+  \item The same applies to decomposition groups whose support has at least \texttt{EE\_SAMPLE\_FROM\_BITS} inputs: the group evolves on a sample, and the result is evaluated on the group's full table.
+\end{itemize}
+
+\textbf{Why a batch of wrong rows.} A miter gives one counterexample per call, while full-table simulation sees all wrong rows at once. While only the first of them was added to the sample, runs stayed at 99.8\,\% correct bits for millions of generations: evolution fixed the few added rows, verification found the next counterexample, and the cycle repeated. The batch gives evolution a cross-section of all errors at once. Rows are taken evenly: if there are $E$ wrong rows, roughly every $E/64$-th is taken, so the batch is spread over the whole table. Neighbours are not taken for the batch so that the sample does not grow too fast. For 12 inputs a counterexample with neighbours gives 13 rows, the batch another 64, and the first wrong row is in both, so in total there are at most 76 new rows. If neighbours were taken for every row of the batch, there would be about $64 \cdot 13 = 832$ new rows.
+
+The threshold of 11 was chosen as follows. At 10 inputs the table takes 16 words per column, only 4 times more than the starting sample of 4 words, and the counterexample loop barely pays back this difference. At 11 inputs the ratio is 8, at 16 inputs it is 256, and the sample wins. On ex56 decomposition went from over 20~min to 196~s, and the whole task took 387~s.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.78\linewidth, height=5.6cm,
+  ymode=log, log basis y=2,
+  xmin=5.5, xmax=16.5, ymin=0.7, ymax=1600,
+  xtick={6,...,16}, ytick={1,4,16,32,64,256,1024},
+  yticklabels={1,4,16,32,64,256,1024},
+  xlabel={inputs $n$}, ylabel={words per column},
+  legend style={font=\scriptsize,at={(0.98,0.03)},anchor=south east},
+  tick label style={font=\scriptsize}, label style={font=\small},
+  grid=major, grid style={black!10},
+]
+\addplot[thick,black,mark=*,mark size=1.3pt] coordinates {(6,1)(7,2)(8,4)(9,8)(10,16)(11,32)(12,64)(13,128)(14,256)(15,512)(16,1024)};
+\addlegendentry{full table, $2^n/64$}
+\addplot[thick,accent,dashed] coordinates {(6,4)(16,4)};
+\addlegendentry{starting sample, 256 rows}
+\addplot[thick,accent!60!black,dotted] coordinates {(6,32)(16,32)};
+\addlegendentry{largest sample, 2048 rows}
+\draw[red!60!black,thick] (axis cs:11,0.7) -- (axis cs:11,1600);
+\node[font=\scriptsize,anchor=west,text=red!60!black] at (axis cs:11.1,1.2) {threshold 11};
+\end{axis}
+\end{tikzpicture}
+\caption{Column cost for the full table and for the IWLS sample. At $n = 10$ the table is only 4 times more expensive than the starting sample, at $n = 11$ 8 times, at $n = 16$ 256 times.}\label{th:sample-words-fig}
+\end{figure}
+
+\subsection{Equivalence check: the miter}
+
+Let $C$ and $S$ share inputs $x_1, \dots, x_n$ and have outputs $C_j$, $S_j$, $j = 1, \dots, m$. Both circuits are AIGs, so each AND node $g = a \wedge b$ is encoded by three Tseitin clauses:
+\[
+  (\lnot g \lor a),\quad (\lnot g \lor b),\quad (g \lor \lnot a \lor \lnot b),
+\]
+where $a$, $b$ may be negated literals. For each output a variable $d_j \leftrightarrow C_j \oplus S_j$ is introduced (four clauses), plus one clause
+\[
+  d_1 \lor d_2 \lor \dots \lor d_m .
+\]
+The formula is satisfiable if and only if there is an input on which at least one output of $C$ differs from $S$. The SAT model gives this input, that is, the counterexample $x^{*}$. UNSAT proves that $C \equiv S$ on all $2^n$ rows. The formula size is linear: $3(|C| + |S|) + 4m + 1$ clauses.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[t4in] (x) at (0,0) {$x_1, \dots, x_n$};
+  \node[draw,rounded corners,fill=accent!12,minimum width=2.4cm,minimum height=1.6cm,align=center,font=\small] (C) at (3,1.1) {candidate $C$};
+  \node[draw,rounded corners,fill=black!6,minimum width=2.4cm,minimum height=1.6cm,align=center,font=\small] (S) at (3,-1.1) {reference $S$};
+  \draw[t4arr] (x) -- (C.west); \draw[t4arr] (x) -- (S.west);
+  \foreach \j/\y in {1/0.55,m/-0.55} {
+    \node[draw,circle,inner sep=1pt,font=\small] (d\j) at (6.2,\y) {$\oplus$};
+    \node[font=\scriptsize,anchor=south] at (6.2,\y+0.15) {$d_{\j}$};
+  }
+  \node[font=\small] at (6.2,0.05) {$\vdots$};
+  \draw[t4arr] (C.east) ++(0,0.3) -- node[above,font=\scriptsize] {$C_1$} (d1);
+  \draw[t4arr] (S.east) ++(0,0.3) -- node[pos=0.3,below,font=\scriptsize] {$S_1$} (d1);
+  \draw[t4arr] (C.east) ++(0,-0.3) -- node[pos=0.3,above,font=\scriptsize] {$C_m$} (dm);
+  \draw[t4arr] (S.east) ++(0,-0.3) -- node[below,font=\scriptsize] {$S_m$} (dm);
+  \node[draw,fill=boxbg,font=\small,inner sep=4pt] (or) at (8.0,0) {OR};
+  \draw[t4arr] (d1) -- (or); \draw[t4arr] (dm) -- (or);
+  \node[font=\small,align=left,anchor=west] at (8.6,0) {$= 1$?\\SAT: counterexample\\UNSAT: $C \equiv S$};
+\end{tikzpicture}
+\caption{The miter: both circuits on shared inputs, an XOR for each pair of outputs, and one large OR. SAT searches for an input on which the OR equals 1.}\label{th:miter-fig}
+\end{figure}
+
+\textbf{Merging equivalent nodes} (fraiging; Mishchenko et al., 2005). Before the miter, both circuits are simulated on 512 random rows. If some output already differs, that row is the counterexample and SAT is not needed. Otherwise the nodes of $C$ and $S$ are added to one AIG from inputs to outputs, with structural duplicates removed. A node $g$ with the same column as an already added node $r$ (up to inversion $\pi$) is a candidate for $g \equiv r \oplus \pi$. The candidate is checked by two small SAT calls under assumptions (section~\ref{th:assume}): $g \land \lnot(r \oplus \pi)$ and $\lnot g \land (r \oplus \pi)$, each limited to 2\,000 conflicts. If both are UNSAT, $g$ is replaced by $r \oplus \pi$ in all later nodes, and equality clauses are added to the solver. If one is SAT, the model gives a row on which the nodes differ; it is added to the simulation (up to 256 such rows), and the classes of equal columns are rebuilt. Merging cannot produce a wrong answer: every replacement is proved, and the equality clauses follow from the formula. At the end the miter is built on the merged graph only for output pairs that did not reduce to one node; pairs that did are equal without SAT. Merging uses at most half of the conflict budget.
+
+Merging helps most when the candidate and the reference share intermediate functions. A multiplier with a different form of full adders reduces to identical outputs without a large SAT call (MUL9: 126.6~s with a direct miter, 0.004~s with merging). When there are few shared functions (the multiplier rows are added in reverse order), the last call remains hard, but it also gets shorter thanks to the equality clauses (MUL9: 756~s and 39~s).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+MUL9 check & direct miter & with merging\\
+\midrule
+different form of full adders & 126.6~s & 0.004~s\\
+rows added in reverse order & 756~s & 39~s\\
+\bottomrule
+\end{tabular}
+\caption{Effect of merging equivalent nodes on verification time (numbers from the text above).}\label{th:fraig-table}
+\end{table}
+
+\subsection{Row sample}
+
+\textbf{Initial $\Omega$.} $N_0$ rows: uniform random ones plus structured ones on which arithmetic circuits usually break: all zeros, all ones, a single set bit in each port, a single cleared bit, and for operand ports, pairs with a long carry chain ($a = 2^k - 1$, $b = 1$). By default $N_0 = 1024$ (16 words, \texttt{EE\_SAMPLE\_START}).
+
+\textbf{Counterexamples.} Together with $x^{*}$, its $n$ neighbours with one flipped bit are added: a circuit error is rarely isolated, and the neighbours speed up the fix. Counterexamples are never removed from $\Omega$.
+
+\begin{example}[: a counterexample and its neighbours]
+Let $n = 4$ and let verification find $x^* = \texttt{1011}$. Five rows are added to $\Omega$: $x^*$ itself and four neighbours \texttt{0011}, \texttt{1111}, \texttt{1001}, \texttt{1010} (one bit flipped in each). If the circuit is wrong on \texttt{1011} because of an incorrect carry, it is often also wrong on a neighbouring row with the same chain.
+\end{example}
+
+\textbf{Size limit.} When $|\Omega|$ exceeds $N_{\max}$ (8192, that is, 128 words), random rows are removed from it, and if that is not enough, neighbours of counterexamples as well. Pinned rows (structured ones, counterexamples, and the batch from section~\ref{th:cegis-table}) are never removed, so the sample may exceed $N_{\max}$ if the pinned rows alone are more numerous. $N$ is always rounded up to a multiple of 64 so that columns occupy whole words.
+
+\textbf{Generalisation estimate.} At each epoch a fresh control sample $\Omega'$ of $N_0$ random rows, unseen by the search, is generated. The error rate of the best circuit on $\Omega'$ is written to the log. If it is noticeably higher than the error on $\Omega$, the search has overfitted to the sample, and $\Omega$ should be enlarged.
+
+\subsection{Fitness and changes to the sample}
+
+Accuracy $c$ is counted on $\Omega$: $c_{\max} = m N$. The order $\succ$ and the acceptance rule do not change. When $\Omega$ changes (counterexamples are added), $c_{\max}$ grows, and all fitness values become incomparable with the old ones. Therefore, after every change of $\Omega$, the parent and $B$ are recomputed for all runs. A solved run for which a counterexample was found is no longer solved, and the free cost and debt apply to it again (sections~\ref{th:fitness}, \ref{th:debt}).
+
+Only a circuit for which SAT returned UNSAT counts as a solution of a stage. A circuit that is correct on $\Omega$ but not verified is marked in the log as ``correct on the sample''.
+
+\subsection{Where verification runs}
+
+Verification runs between epochs, when all runs are waiting for each other anyway: a miter is built for each run whose $B$ is correct on $\Omega$. All counterexamples found are collected, $\Omega$ is updated once, and all runs are recomputed. For tasks with a table, the batch of wrong rows of each refuted candidate is added at the same point (section~\ref{th:cegis-table}). This leaves the current parallel epoch loop unchanged. Verifications of different runs are independent and run in parallel.
+
+\subsection{Local SAT on the sample}
+
+The patch and window replacement compute columns on $\Omega$. The patch via CEGIS (section~\ref{th:patch}) carries over unchanged. Window replacement has a subtlety: the set of patterns $P$ of a window (section~\ref{th:window}) is collected from the rows of $\Omega$, so a pattern that never occurred on $\Omega$ is treated as a don't-care, although it may appear on the full set. A replacement that is correct on $\Omega$ may then be wrong. The rule in the code: after the SAT stage, every circuit that is correct on $\Omega$ is checked with a miter or the full table. Only a verified circuit becomes a solution. An unverified one stays in the run marked ``correct on the sample'', and its counterexample is added to $\Omega$, so later generations see this error. There is no separate rollback of the pass. Verification is cheap compared with the pass itself: the miter is a linear formula, and simulating a table of up to 16 inputs costs at most 1024 words per node. The SAT stage itself runs only when $n \le$ \texttt{EE\_TASK\_MAX\_BITS}, which in practice means for a sample drawn from a table.
+
+\subsection{Limits}
+
+\begin{itemize}
+  \item \textbf{Functions that are hard for SAT.} Equivalence checking of adders, comparators and multiplexers is easy. Multipliers are known to be hard for SAT: a direct miter of two row-addition orders of MUL9 runs for 756~s, with merging 39~s. For 12--16 bits and structures without shared intermediate functions, algebraic methods are needed, which are outside the scope of this section.
+  \item \textbf{Reference.} The circuit must be given as a netlist. For typical blocks it can be generated (an FA chain, a MUX tree); for the 74181 it is available from the datasheet.
+  \item \textbf{Overfitting.} On a small $\Omega$, evolution finds circuits that are correct only on the sample. The counterexample loop corrects this but may need many iterations; the control sample $\Omega'$ shows how many.
+\end{itemize}
+
+\subsection{Parameters}
+
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+parameter & meaning & value\\
+\midrule
+$N_0$ & initial sample & 1024\\
+$N_{\max}$ & largest sample & 8192\\
+neighbours & added with each counterexample & $n$\\
+SAT budget & conflicts per verification & $10^6$\\
+merging rows & random and from counterexamples & $512 + 256$\\
+node pair & conflicts per proof & 2\,000\\
+table limit & full table if $n \le$ & 14 (IWLS: 16)\\
+sampling from a table & from how many inputs & disabled (IWLS: 11)\\
+$N_0$, $N_{\max}$ for IWLS & sampling from a table & 256, 2048\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Test plan}
+
+\begin{enumerate}[label=\arabic*.]
+  \item On tasks with a full table (FA, ADD4, MUL3, 74181), force sample mode with $N_0 = 256$ and compare with the full table: number of counterexample iterations, time, final cost. The final circuits must pass both the miter and the full table.
+  \item Adders ADD8, ADD16, ADD32 with an FA-chain reference. The known value in AIG is $7n$ for an FA chain; we do not know binary adder constructions with fewer ANDs, so we expect $7n$ and a correct equivalence proof.
+  \item A 16-bit comparator with a CMP4-cascade reference.
+\end{enumerate}
+
+\section{The SAT solver}\label{th:cdcl}
+
+Local synthesis calls SAT hundreds of times per round on formulas with thousands of variables and tens of thousands of clauses. To avoid depending on Python and external libraries, the program has its own solver (\texttt{include/ee\_sat.h}) following the CDCL scheme (conflict-driven clause learning: Marques-Silva, Sakallah, 1999; Moskewicz et al., 2001), in the MiniSat variant (Eén, Sörensson, 2003) with clause quality scoring, database cleanup and restarts from Glucose (Audemard, Simon, 2009, 2012).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[t4box] (dec) at (0,0) {decision:\\variable with the highest\\activity};
+  \node[t4box] (bcp) at (3.6,0) {unit\\propagation};
+  \node[t4dec] (conf) at (7.0,0) {conflict?};
+  \node[t4ok] (sat) at (10.6,0) {SAT\\(all assigned)};
+  \node[t4box] (an) at (7.8,-2.0) {analysis: learn\\a clause, backjump};
+  \node[t4bad] (unsat) at (11.7,-2.0) {UNSAT\\(conflict at level 0)};
+  \node[t4box,dashed] (rst) at (0,-3.4) {occasionally: restart\\and LBD-based cleanup};
+  \draw[t4arr] (dec) -- (bcp);
+  \draw[t4arr] (bcp) -- (conf);
+  \draw[t4arr] (conf) -- node[above,font=\scriptsize] {no, all} (sat);
+  \draw[t4arr] (conf.north) -- ++(0,0.45) -| node[pos=0.25,above,font=\scriptsize] {no, some unassigned} (dec.north);
+  \draw[t4arr] (conf.south) -- node[right,font=\scriptsize] {yes} (conf.south |- an.north);
+  \draw[t4arr] (an) -- (unsat);
+  \draw[t4arr] (an.west) -| (bcp.south);
+  \node[font=\scriptsize,anchor=north,align=center] at (4.5,-2.05) {new unit\\clause};
+  \draw[t4arr,dashed] (an.south) |- (rst.east);
+  \draw[t4arr,dashed] (rst) -- (dec);
+\end{tikzpicture}
+\caption{The main CDCL loop. The usual path after analysis leads straight back to propagation: the learned clause is unit and yields a new literal. Restarts and database cleanup (dashed arrows) run only from time to time.}\label{th:cdcl-fig}
+\end{figure}
+
+\subsection{Definitions}
+
+Variables are $1, \dots, N$; a literal is $x$ or $\bar x$. A formula $F$ is a conjunction of clauses, and a clause is a disjunction of literals. A partial assignment $\alpha$ is stored as a \emph{trail}: the sequence of literals in the order in which they became true. Each literal has a \emph{level}, the number of decisions up to and including it, and a \emph{reason}, the clause from which it was derived or the mark ``decision''. Under $\alpha$ a clause is \emph{satisfied} if one of its literals is true; \emph{unit} if all are false except one unassigned literal; \emph{conflicting} if all are false.
+
+\subsection{Unit propagation}\label{th:bcp}
+
+If a clause is unit, its unassigned literal must be true. Propagation repeats this rule while unit clauses exist, or until a conflict.
+
+\textbf{Two watched literals} (Moskewicz et al., 2001). In every clause of two or more literals, two literals $w_1$ and $w_2$ are marked. Invariant after conflict-free propagation: if a watched literal is false, the other watched literal is true. Then a clause can become unit or conflicting only when a watched literal becomes false. For each literal $l$ there is a list of clauses that watch $\bar l$; when $l$ becomes true, only this list is scanned. For each clause in the list, a new unwatched literal that is not false is sought: if one is found, the watch moves to it; if not, the clause is unit (the other watched literal is unassigned), satisfied (it is true) or conflicting (it is false). On backtracking the watches need no changes: the invariant for higher levels stays valid. Propagation thus costs in proportion to the number of clauses actually affected by the change; formula size has no effect on it.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+  lit/.style={draw,minimum width=10mm,minimum height=6mm,font=\small},
+  w/.style={-{Stealth[length=2mm]},thick,accent}]
+  \node[font=\small,anchor=east] at (-0.6,0) {before:};
+  \foreach \l/\i/\c in {$\bar a$/0/white,$b$/1/white,$c$/2/white,$d$/3/white} { \node[lit,fill=\c] (A\i) at (\i*1.1,0) {\l}; }
+  \draw[w] (0,0.9) node[above,font=\scriptsize] {$w_1$} -- (A0);
+  \draw[w] (1.1,0.9) node[above,font=\scriptsize] {$w_2$} -- (A1);
+  \node[font=\small,anchor=west,align=left] at (4.3,0.1) {$a := 1$, so $\bar a$ is false:\\look for another non-false literal};
+  \node[font=\small,anchor=east] at (-0.6,-2.0) {after:};
+  \foreach \l/\i/\c in {$\bar a$/0/red!12,$b$/1/white,$c$/2/white,$d$/3/white} { \node[lit,fill=\c] (B\i) at (\i*1.1,-2.0) {\l}; }
+  \draw[w] (2.2,-1.1) node[above,font=\scriptsize] {$w_1$} -- (B2);
+  \draw[w] (1.1,-1.1) node[above,font=\scriptsize] {$w_2$} -- (B1);
+  \node[font=\small,anchor=west,align=left] at (4.3,-1.9) {the watch moved to $c$;\\the clause is not unit yet, $b$ and $d$\\were not examined};
+\end{tikzpicture}
+\caption{Two watched literals in the clause $(\bar a \lor b \lor c \lor d)$. The assignment $a = 1$ touches this clause only because $\bar a$ is watched. If there were no other non-false literals, the clause would become unit and yield $b = 1$.}\label{th:watch-fig}
+\end{figure}
+
+\textbf{Blocking literal} (Chu, Harwood, Stuckey, 2009; implemented this way in MiniSat~2.2). Next to the clause reference, the watch list stores one of the clause's literals. If this literal is true, the clause is satisfied, and the clause itself is not read from memory. For a binary clause the blocking literal is the other literal, so such a clause is handled entirely from the list: the blocking literal is true, false (conflict) or unassigned (it becomes true). The derived literals are the same; only memory accesses are fewer. On patch formulas 88--92\,\% of clauses are binary, and one conflict involves 20--50 thousand list visits, so this loop determines the speed.
+
+\subsection{Conflict analysis}\label{th:analyze}
+
+Let clause $C$ be conflicting at level $d$. The solver derives a new clause by resolution: while the current clause has more than one literal of level $d$, the latest such literal $l$ on the trail is taken, and the clause is replaced by its resolvent with the reason of $l$:
+\[
+  C \leftarrow (C \setminus \{\bar l\}) \cup (\mathrm{reason}(l) \setminus \{l\}).
+\]
+The process stops when one literal of level $d$ remains: this is the \emph{first unique implication point} (first UIP), a dominator of the conflict in the implication graph at level $d$ (Zhang et al., 2001). The resulting clause $C_L$ has the following properties.
+\begin{itemize}
+  \item $F \models C_L$, because each step is a resolution of two clauses that follow from $F$. Adding $C_L$ therefore does not change the set of solutions.
+  \item Under the current trail all literals of $C_L$ are false, and exactly one of them has level $d$.
+  \item If the solver backtracks to the second highest level $d' < d$ among the literals of $C_L$ (or to 0), the clause becomes unit and immediately yields a new literal. This is a \emph{backjump}: the decisions between $d'$ and $d$ turned out to be irrelevant to the conflict and are discarded together.
+\end{itemize}
+
+\begin{example}[: propagation, conflict, learned clause]
+A formula of four clauses over the variables $a, b, c, d, x$:
+\[
+  C_1 = (\bar a \lor b),\quad C_2 = (\bar b \lor c),\quad C_3 = (\bar b \lor d),\quad C_4 = (\bar c \lor \bar d \lor \bar x).
+\]
+\textbf{Trail.} Level 1: decision $x = 1$, nothing propagates. Level 2: decision $a = 1$, then propagation:
+\begin{center}\small
+\begin{tabular}{@{}clcl@{}}
+\toprule
+step & literal & level & reason\\
+\midrule
+1 & $x$ & 1 & decision\\
+2 & $a$ & 2 & decision\\
+3 & $b$ & 2 & $C_1 = (\bar a \lor b)$, since $a = 1$\\
+4 & $c$ & 2 & $C_2 = (\bar b \lor c)$\\
+5 & $d$ & 2 & $C_3 = (\bar b \lor d)$\\
+-- & conflict & 2 & $C_4 = (\bar c \lor \bar d \lor \bar x)$: all three literals are false\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Analysis.} Start from $C_4$ and replace the latest level-2 literal on the trail by its reason:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+current clause & level-2 literals & step\\
+\midrule
+$(\bar c \lor \bar d \lor \bar x)$ & $c, d$ & resolve with $C_3$ on $d$\\
+$(\bar c \lor \bar b \lor \bar x)$ & $c, b$ & resolve with $C_2$ on $c$\\
+$(\bar b \lor \bar x)$ & only $b$ & stop: $b$ is the first UIP\\
+\bottomrule
+\end{tabular}
+\end{center}
+The learned clause is $C_L = (\bar b \lor \bar x)$. It says: ``$b$ and $x$ cannot both hold''. The first UIP here is $b$, and the decision $a$ did not enter the clause: the conflict was caused by $b$, wherever it came from.
+
+\textbf{Backjump.} The second level in $C_L$ is the level of $x$, that is, 1. The solver backtracks to level 1, and $C_L$ becomes unit: $b = 0$. Then $C_1$ gives $a = 0$. The decision $a = 1$ will not be tried together with $x = 1$ again.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+  v/.style={draw,rounded corners=2pt,font=\small,minimum width=12mm,inner sep=2pt,fill=white}]
+  \node[v,fill=black!8] (x) at (0,-1.4) {$x$ @1};
+  \node[v,fill=black!8] (a) at (0,0.6) {$a$ @2};
+  \node[v,fill=accent!25] (b) at (2.2,0.6) {$b$ @2};
+  \node[v] (c) at (4.4,1.3) {$c$ @2};
+  \node[v] (d) at (4.4,-0.1) {$d$ @2};
+  \node[v,fill=red!15] (k) at (6.8,0.2) {conflict};
+  \draw[t4arr] (a) -- node[above,font=\scriptsize] {$C_1$} (b);
+  \draw[t4arr] (b) -- node[above,font=\scriptsize] {$C_2$} (c);
+  \draw[t4arr] (b) -- node[below,font=\scriptsize] {$C_3$} (d);
+  \draw[t4arr] (c) -- node[above,font=\scriptsize] {$C_4$} (k);
+  \draw[t4arr] (d) -- (k);
+  \draw[t4arr] (x) -| (k);
+  \draw[red!60!black,dashed,thick] (3.2,2.0) -- (3.2,-2.0) node[below,font=\scriptsize,text=black] {first-UIP cut};
+\end{tikzpicture}
+\caption{Implication graph of the example (\texttt{@}$i$ denotes the level). All paths from the level-2 decision $a$ to the conflict pass through $b$, so $b$ is the first UIP. The dashed line separates the conflict from $b$ and $x$: negating these two literals gives the learned clause $(\bar b \lor \bar x)$.}\label{th:implication-fig}
+\end{figure}
+
+Before it is added, the clause is minimised recursively (Sörensson, Biere, 2009): a literal $l$ is removed if every path from $l$ backwards through reasons reaches only literals of the clause or of level 0. Then $l$ follows from the rest of the clause, and the clause without $l$ also follows from $F$. The result of the check is cached for each variable (removable or not), so within one analysis each variable is checked at most once. An extra filter: a variable whose level does not occur among the levels of the clause cannot be removable. Without the cache, repeated traversals of the same reason chains took three quarters of the solver time on patch formulas. If a conflict arises at level 0, the formula is unsatisfiable.
+
+\subsection{Decision heuristic}\label{th:vsids}
+
+\textbf{VSIDS.} Each variable has an activity $a_x$. During conflict analysis the activity of every variable that appears in the resolvents grows by $\delta$, and after each conflict $\delta \leftarrow \delta / 0{,}95$. Growing $\delta$ is equivalent to exponential decay of old activities, so the solver concentrates on variables from recent conflicts. When $\delta$ exceeds $10^{100}$, all activities and $\delta$ are multiplied by $10^{-100}$. The decision is the unassigned variable with the highest activity; selection uses a binary heap in $O(\log N)$. This is the MiniSat variant of VSIDS; in Chaff the counters belonged to literals and were periodically halved.
+
+For example, after three conflicts $\delta$ is successively $1$, $1/0{,}95 \approx 1{,}05$ and $1/0{,}95^2 \approx 1{,}11$. A variable from the first conflict received 1, and a variable from the third received 1.11: a recent conflict weighs more, and after 100 conflicts the difference is already about 170 times ($0{,}95^{-100} \approx 169$).
+
+\textbf{Phase saving} (Pipatsrisawat, Darwiche, 2007). A variable gets the value it last had before backtracking; initially false. After a backjump the solver quickly restores the parts of the assignment that were unrelated to the conflict.
+
+\subsection{Clause quality and database cleanup}\label{th:lbd}
+
+A learned clause splits into groups of literals by level. \emph{LBD} (literal block distance; Audemard, Simon, 2009) is the number of such groups. A clause with LBD 2 after a backjump links only two decision levels and often becomes unit again; such clauses (``glue'') are always kept. LBD is computed at learning time and recomputed each time the clause takes part in conflict analysis; the new value is taken only if it is smaller.
+
+In the example above, $C_L = (\bar b \lor \bar x)$ has literals of levels 2 and 1, that is, LBD 2: it is glue, and cleanup will not remove it. A clause with five literals from levels 3, 3, 7, 9, 9 has LBD 3.
+
+Without cleanup the database grows by one clause per conflict, and patch clauses have on average 1\,000--2\,700 literals: on ISQRT8 at $k = 6$, 106 thousand conflicts amount to 185 million words of memory. Therefore, after 2\,000 conflicts, and then at intervals that grow by 300 each time, the half of the learned clauses with the highest LBD (longer ones first when LBD is equal) is removed. Glue clauses and clauses that are the reason for a literal on the current trail are not removed. Any learned clause may be removed: it follows from $F$, so the set of solutions does not change. On the same ISQRT8, over 163 thousand conflicts the database stays within 18 million words.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.62\linewidth, height=4.6cm,
+  xbar, xmin=0, xmax=215,
+  ytick={1,2}, yticklabels={{with cleanup (163k confl.)},{without cleanup (106k confl.)}},
+  yticklabel style={font=\scriptsize},
+  xlabel={million words of memory}, label style={font=\small}, tick label style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  bar width=9pt, enlarge y limits=0.5,
+]
+\addplot[fill=accent!50,draw=accent] coordinates {(18,1) (185,2)};
+\end{axis}
+\end{tikzpicture}
+\caption{The learned clause database on the ISQRT8 patch at $k = 6$ (numbers from the text; for the version with cleanup this is an upper bound).}\label{th:reduce-fig}
+\end{figure}
+
+Cleanup interval schedule: the first cleanup after 2\,000 conflicts, then intervals of 2\,300, 2\,600, 2\,900, \ldots{} So the $j$-th cleanup happens after about $2\,000\,j + 150\,j(j-1)$ conflicts, and there are 27 of them in 163 thousand conflicts.
+
+\subsection{Restarts and budget}
+
+A restart backtracks the solver to level 0 and keeps the learned clauses, activities and phases. Restarts recover from bad early decisions, and the learned clauses prevent repeating the same work. The restart moment is chosen as in Glucose (Audemard, Simon, 2012): if the mean LBD of the last 50 conflicts multiplied by 0.8 is greater than the mean LBD of all conflicts, recent clauses are worse than usual, and the search is probably stuck. After 10\,000 conflicts a restart is postponed if the current trail is longer than 1.4 times the mean trail length over the last 5\,000 conflicts: such a trail may be close to a model. The previous version restarted after $100 \cdot L_i$ conflicts, where $L_i$ is the Luby sequence $1, 1, 2, 1, 1, 2, 4, \dots$ (Luby, Sinclair, Zuckerman, 1993); on patches both rules gave similar times, and Glucose restarts together with cleanup keep memory bounded.
+
+\begin{example}[: the restart rule]
+Let the mean LBD of all conflicts be 10. If the last 50 conflicts have mean LBD 11, then $0{,}8 \cdot 11 = 8{,}8 < 10$, and there is no restart. If the mean LBD of the last 50 has grown to 13, then $0{,}8 \cdot 13 = 10{,}4 > 10$: new clauses are noticeably worse than usual, and the solver starts again from level 0. If, after 10\,000 conflicts, the current trail is longer than 1.4 times the mean length, the restart is postponed.
+\end{example}
+
+The budget limits the total number of conflicts: once it is spent, the answer is ``unknown''. For local synthesis this is enough: unknown means ``do not replace''.
+
+\subsection{Incremental solving and assumptions}\label{th:assume}
+
+After an answer, new clauses can be added and solving can continue (Eén, Sörensson, 2003). Learned clauses follow from the old formula $F$, and hence from $F \land G$ for any new clauses $G$; so they are kept, and the work of earlier calls is not lost. This is how CEGAR works in the patch: each new row adds its clauses to the same solver.
+
+\emph{Assumptions} $a_1, \dots, a_r$ are literals that the solver takes as its first decisions, one per level $1, \dots, r$. If $a_i$ is already false at its level, then $F \models \lnot a_1 \lor \dots \lor \lnot a_r$ on the current trail, and the answer ``UNSAT under assumptions'' concerns only $F \land a_1 \land \dots \land a_r$; the formula itself stays open for later calls. Clauses learned meanwhile do not depend on the assumptions, because assumptions are ordinary decisions. This is how merging of equivalent nodes in the miter (section~\ref{th:cegis}) checks node pairs with a single solver.
+
+\textbf{Correctness.} The answer SAT is returned only when all variables are assigned without conflict, that is, when the assignment satisfies $F$ together with the assumptions. The answer UNSAT without assumptions is returned only on a conflict at level 0, that is, when the empty clause has been derived from $F$ by resolution; cleanup removes only learned clauses, so it does not affect this. Termination without a budget follows from the fact that every learned clause is new (it is false under a trail on which no existing clause was conflicting up to that level), and the number of distinct clauses is finite.
+
+\subsection{What is not implemented}
+
+There is no preprocessing or inprocessing (variable elimination, subsumption; Eén, Biere, 2005), no chronological backtracking and no clause strengthening. Each patch $k$ and each window $k$ builds its own solver: formulas for different $k$ have different gate variables, and incrementality is used within one $k$ (CEGAR rows) and in the miter. We have not measured the speed difference from CaDiCaL on our formulas.
+
+\textbf{Measurements.} ISQRT8 patch (44 signals, 28 rows, $k = 6$, 120~s limit): 84 thousand conflicts in the old version and 163 thousand in the new one, that is, 0.9 and 1.7 thousand conflicts per second; the answer in both is ``unknown''. Patch $k = 4$ on the 74181 with one broken gate: 27.4~s and 4.0~s. A set of six DIV3 and MUL3 dumps (patch and windows, 4 threads): 110~s and 39~s without the out-of-cone patch, 143~s and 95~s with it under heavier machine load. During the measurements the machine was busy with another evolution process.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.8\linewidth, height=5.2cm,
+  xbar, xmin=0, xmax=160,
+  ytick={1,2,3}, yticklabels={{DIV3 and MUL3, with out-of-cone patch},{DIV3 and MUL3, without out-of-cone patch},{74181, patch $k{=}4$}},
+  yticklabel style={font=\scriptsize},
+  xlabel={seconds}, label style={font=\small}, tick label style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  bar width=7pt, enlarge y limits=0.25,
+  legend style={font=\scriptsize,at={(0.98,0.97)},anchor=north east},
+  reverse legend,
+]
+\addplot[fill=black!25,draw=black!50] coordinates {(27.4,3) (110,2) (143,1)};
+\addplot[fill=accent!50,draw=accent] coordinates {(4.0,3) (39,2) (95,1)};
+\legend{old version,new version}
+\end{axis}
+\end{tikzpicture}
+\caption{Solver time before and after the changes (numbers from the paragraph above; the machine was busy with another process, so the comparison is approximate).}\label{th:solver-time-fig}
+\end{figure}
+
+\section{Library storage}\label{th:store}
+
+A library file contains a header with a magic number, a version and the primitive's table, followed by module bodies in library order. Tables, costs, levels and keys are not written to the file: on loading, each body is added the usual way, and all derived quantities are computed anew. So the file cannot contradict itself, and a change of the cost rules (for example, the switch from NAND to AIG) does not require rewriting files.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+  f/.style={draw,minimum height=7mm,font=\scriptsize,align=center,inner sep=1pt,anchor=west}]
+  \node[font=\small\bfseries,anchor=west] at (0,0.75) {header, 16 bytes};
+  \node[f,fill=accent!20,minimum width=2.6cm] (m) at (0,0) {magic number\\u32 \hex{424C4545}};
+  \node[f,fill=accent!20,minimum width=2.0cm] (v) at (m.east) {version\\u32 = 3};
+  \node[f,fill=accent!20,minimum width=2.6cm] (g) at (v.east) {primitive table\\u32 (\hex{7} or \hex{8})};
+  \node[f,fill=accent!20,minimum width=2.6cm] (c) at (g.east) {module count\\u32, without primitive};
+  \node[font=\small\bfseries,anchor=west] at (0,-0.95) {each module};
+  \node[f,fill=boxbg,minimum width=2.2cm] (n) at (0,-1.7) {name: u8 length\\+ bytes};
+  \node[f,fill=boxbg,minimum width=2.4cm] (i) at (n.east) {u32 input ports\\+ u8 width of each};
+  \node[f,fill=boxbg,minimum width=2.4cm] (o) at (i.east) {u32 output ports\\+ u8 width of each};
+  \node[f,fill=boxbg,minimum width=1.6cm] (k) at (o.east) {u32 nodes};
+  \node[f,fill=boxbg,minimum width=1.5cm] (nd) at (k.east) {nodes};
+  \node[f,fill=boxbg,minimum width=1.6cm] (out) at (nd.east) {output\\references};
+  \node[font=\small\bfseries,anchor=west] at (0,-2.65) {node};
+  \node[f,fill=white,minimum width=2.0cm] (fn) at (0,-3.4) {u8 function\\(module index)};
+  \node[f,fill=white,minimum width=1.6cm] (ar) at (fn.east) {u8 arity};
+  \node[f,fill=white,minimum width=3.0cm] (rf) at (ar.east) {input references,\\one per input};
+  \node[font=\small\bfseries,anchor=west] at (7.2,-2.65) {reference, 5 bytes};
+  \node[f,fill=white,minimum width=1.3cm] (id) at (7.2,-3.4) {u16 id};
+  \node[f,fill=white,minimum width=1.0cm] (pt) at (id.east) {u8 port};
+  \node[f,fill=white,minimum width=1.1cm] (of) at (pt.east) {u8 bit};
+  \node[f,fill=white,minimum width=1.3cm] (iv) at (of.east) {u8 inversion};
+  \draw[densely dotted] (nd.south west) -- (fn.north west);
+  \draw[densely dotted] (nd.south east) -- (rf.north east);
+  \draw[densely dotted] (rf.south east) to[out=-20,in=-160] (id.south west);
+\end{tikzpicture}
+\caption{Library file format (version 3, \texttt{ee\_store.h}). All numbers are little-endian. The magic number \hex{424C4545} is stored in the file as the bytes \texttt{EELB}. Version 1 files have no inversion byte in a reference; version 1 and 2 files have no primitive field (\hex{7} is assumed). Truth tables, costs and keys are not stored.}\label{th:store-fig}
+\end{figure}
+
+If the file's primitive differs from the current one (\hex{7} versus \hex{8}), every reference to a primitive node in a body gets the opposite inversion flag. By Lemma 1 this preserves the function and the node count: a module stored as 9 NANDs becomes 9 ANDs, and subsequent folding and body optimisation may make it cheaper. File formats are described in the software part.
+
+\begin{example}[: what happens on loading]
+\begin{enumerate}[label=\arabic*.]
+  \item Read the header (16 bytes in version 3, 12 in versions 1 and 2); check the magic number, a version from 1 to 3, and the module count.
+  \item For each module, read the name and body and check the body: every node refers to an already known module and has that module's number of inputs.
+  \item If the primitive in the file differs from the current one (for example, the file stored NAND, \hex{7}, and the program works with AND, \hex{8}), invert the flag in every reference to a primitive node.
+  \item Add the body to the library the same way as a new module during evolution: the table, cost, level and key are computed anew.
+  \item Any read or check error makes the load fail.
+\end{enumerate}
+\end{example}

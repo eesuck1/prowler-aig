@@ -13,9 +13,10 @@ live in a raylib window.
 ### IWLS 2022 contest functions
 
 The [IWLS 2022 programming contest](external/iwls2022) asked for AIGs with the
-fewest AND nodes for 100 functions given as truth tables, up to 16 inputs. The
-table lists the tasks where our circuit equals or beats the best submission of
-the contest. Every circuit is in [`results/iwls2022`](results/iwls2022) as
+fewest AND nodes for 100 functions given as truth tables, up to 16 inputs. We
+ran the 38 tasks with the smallest contest records so far and found a circuit
+for 35 of them: 8 are smaller than the best contest submission, 22 equal it and
+5 are larger. Every circuit is in [`results/iwls2022`](results/iwls2022) as
 AIGER and was checked against the truth table with ABC:
 
 ```
@@ -39,18 +40,49 @@ yosys-abc -c "read_truth -xf external/iwls2022/benchmarks/ex51.truth; cec -n res
 | ex42 | 7 | 3 | 28 | 28 |
 | **ex51** | 8 | 2 | 29 | **27** |
 | ex56 | 12 | 3 | 29 | 29 |
+| ex92 | 10 | 3 | 29 | 30 |
+| ex12 | 9 | 1 | 30 | 32 |
+| ex18 | 7 | 7 | 32 | 33 |
 | ex46 | 5 | 8 | 32 | 32 |
 | ex43 | 8 | 4 | 37 | 37 |
+| ex19 | 8 | 8 | 38 | 38 |
+| ex05 | 10 | 1 | 39 | 42 |
+| ex28 | 7 | 10 | 39 | 39 |
 | **ex29** | 9 | 1 | 39 | **37** |
 | ex49 | 7 | 10 | 39 | 39 |
 | **ex53** | 8 | 2 | 40 | **36** |
+| ex62 | 16 | 4 | 40 | 40 |
+| ex32 | 15 | 9 | 44 | 44 |
+| ex34 | 9 | 5 | 46 | 47 |
 | **ex20** | 9 | 9 | 56 | **52** |
 | **ex44** | 10 | 4 | 58 | **57** |
 | **ex60** | 12 | 3 | 67 | **64** |
+| **ex97** | 12 | 3 | 69 | **67** |
 | **ex21** | 10 | 10 | 70 | **60** |
+| ex33 | 5 | 28 | 77 | 77 |
 
-The remaining tasks are still running. The contest results are from 2022, and
-newer tools may do better on some of these functions.
+ex93, ex94 and ex95 (11 and 12 inputs) are not solved yet: they ran on a
+sample of the truth table and stopped a few wrong bits short of a correct
+circuit.
+
+Sum of AND nodes over the same 35 tasks for each contest team and for us
+(ISAK). "Best" counts the tasks where the team has the smallest circuit of all
+eight, ties included; "only best" counts the tasks where it beats everyone.
+
+| team | sum of AND | best | only best |
+|---|---|---|---|
+| **ISAK** | **1214** | **30** | **8** |
+| TUW | 1276 | 23 | 3 |
+| EPFL | 1277 | 17 | 1 |
+| Fudan | 1457 | 8 | 0 |
+| UCB | 1472 | 5 | 0 |
+| NTU | 1515 | 8 | 0 |
+| UFRGS | 1567 | 2 | 0 |
+| UCAS | 2014 | 5 | 0 |
+
+The remaining tasks, most of them with 13 to 16 inputs, are not run yet, so
+this is not a full contest score. The contest results are from 2022, and newer
+tools may do better on some of these functions.
 
 ### Small arithmetic blocks
 
@@ -102,11 +134,9 @@ Proven minimums (SAT, no circuit with one node less exists): full adder 7,
   Outputs with small input supports get minimum circuits from exact SAT. The
   remaining outputs are then built one at a time on top of the signals that
   already exist (a SAT patch, or a short evolution with library modules), and
-  the circuit is compressed after every step. Tasks with one output use a
-  Shannon decomposition instead: the function is split on the input that
-  leaves the smallest cofactors, cofactors of up to 4 inputs get exact
-  circuits, and the tree is compressed. The best correct candidate seeds the
-  rounds.
+  the circuit is compressed after every step. The merged circuit seeds half
+  of the runs; the other half start from scratch, which keeps the search
+  diverse.
 - **Large tables.** Tasks from 11 inputs evolve on a sample of 256 to 2048 rows.
   Every candidate that is correct on the sample is checked on the full table,
   and up to 64 rows where it fails join the sample.
@@ -169,13 +199,20 @@ build\evo_iwls_fan.exe auto best.lib
 A queue of tasks runs with
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\iwls\run_list.ps1 -list tools\iwls\lists\pc1.txt -name pc1
+powershell -ExecutionPolicy Bypass -File tools\iwls\run_list.ps1 -list tools\iwls\lists\example.txt -name example
 ```
 
-and writes logs and circuits to `results\pc1`. Finished tasks are skipped when
-the queue is started again. `tools\iwls\verify.ps1 -name pc1` exports the best
-circuit of every task to AIGER and checks it with ABC. See
-[`RUN_QUEUE.md`](RUN_QUEUE.md) for running a queue on another machine.
+where the list file holds task names (`ex51`), one per line. Logs and circuits
+go to `results\example`, and finished tasks are skipped when the queue is
+started again. `tools\iwls\verify.ps1 -name example` exports the best circuit
+of every task to AIGER and checks it with ABC.
+
+## Report
+
+A detailed report on the method and the results is in [`report`](report):
+[English](report/en/report.pdf) and [Ukrainian](report/uk/report.pdf). It
+covers the representation, the mutations, the round structure, module mining,
+exact SAT synthesis, sampling with counterexamples, and every result above.
 
 ## Layout
 

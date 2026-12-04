@@ -1,0 +1,868 @@
+% Теоретична частина звіту: задача, подання, еволюція, раунд, майнінг, SAT.
+% Підключається через \input{part_theory}. Мітки мають префікс th:.
+
+% Стилі для малюнків цього файлу: клітинки з бітами.
+\tikzset{
+  thbit/.style={draw=black!40,minimum width=5mm,minimum height=5mm,inner sep=0pt,font=\footnotesize\ttfamily},
+  thb0/.style={thbit,fill=white},
+  thb1/.style={thbit,fill=accent!30},
+  thbg/.style={thbit,fill=black!7,text=black!45},
+  thgate/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  thinv/.style={-{Circle[open,length=5pt]}},
+  thbox/.style={draw,rounded corners=2pt,minimum height=8mm,font=\small,align=center,inner sep=3pt},
+}
+% \thbits{x}{y}{список бітів}: рядок клітинок кроком 5 мм, перший елемент списку ліворуч.
+\newcommand{\thbits}[3]{\edef\thlist{#3}\foreach \thv [count=\thi from 0] in \thlist {\node[thb\thv] at ({#1+\thi*0.5},#2) {\thv};}}
+
+\section{Задача і міра ціни}\label{th:problem}
+
+\subsection{Синтез за таблицею істинності}\label{th:task}
+
+Задача задана булевою функцією з кількома виходами
+\[
+  f\colon \{0,1\}^b \to \{0,1\}^m, \qquad R = 2^b \text{ рядків}.
+\]
+Біти входу згруповані в порти (шини). У суматора ADD4 порти $a$ (4 біти), $b$ (4 біти) і $c_{in}$ (1 біт), разом $b = 9$; у помножувача MUL4 порти $a$ і $b$ по 4 біти і вихідна шина $p$ на 8 бітів; у дільника DIV$n$ входи $a$, $b$ і виходи $q$, $r$ по $n$ бітів, ділення на нуль дає $q = 2^n - 1$, $r = a$, як у RISC-V. Рядок $r$ таблиці кодує значення всіх входів: біт $i$ числа $r$ є значенням $i$-го біта входу. Порти йдуть підряд у порядку оголошення, перший порт займає молодші біти. Вихід $j$ у рядку $r$ позначаємо $f_j(r)$.
+
+Шукаємо схему, яка обчислює всі $m$ виходів у всіх $R$ рядках, і серед таких схем схему з найменшою ціною. Ціна залежить від базису, тому далі розглянуто дві міри.
+
+\begin{example}[: повний суматор як задача]
+Повний суматор FA має три однобітні порти входу $a$, $b$, $c_{in}$ і два однобітні виходи $s$, $c_{out}$. Отже, $b = 3$, $m = 2$, $R = 8$. Біт 0 номера рядка дає $a$, біт 1 дає $b$, біт 2 дає $c_{in}$. Наприклад, рядок $6 = 110_2$ означає $a = 0$, $b = 1$, $c_{in} = 1$; сума $0 + 1 + 1 = 2 = 10_2$, тому $s = 0$, $c_{out} = 1$. Уся таблиця наведена в табл.~\ref{th:tab:fa}; далі в розділах~\ref{th:columns}--\ref{th:genome-eval} саме на ній показано, як програма рахує схему.
+\end{example}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}c|ccc|cc@{}}
+\toprule
+рядок $r$ & $a$ (біт 0) & $b$ (біт 1) & $c_{in}$ (біт 2) & $s$ & $c_{out}$\\
+\midrule
+0 & 0 & 0 & 0 & 0 & 0\\
+1 & 1 & 0 & 0 & 1 & 0\\
+2 & 0 & 1 & 0 & 1 & 0\\
+3 & 1 & 1 & 0 & 0 & 1\\
+4 & 0 & 0 & 1 & 1 & 0\\
+5 & 1 & 0 & 1 & 0 & 1\\
+6 & 0 & 1 & 1 & 0 & 1\\
+7 & 1 & 1 & 1 & 1 & 1\\
+\bottomrule
+\end{tabular}
+\caption{Таблиця істинності FA. Номер рядка є числом, складеним з бітів входу.}
+\label{th:tab:fa}
+\end{table}
+
+Для більших задач так само. У ADD4 номер рядка має 9 бітів (рис.~\ref{th:fig:add4row}), тож таблиця має $R = 512$ рядків, а в кожному рядку 5 бітів виходу: шина суми $s$ на 4 біти і перенос $c_{out}$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \foreach \lab [count=\i from 0] in {c_{in},b_3,b_2,b_1,b_0,a_3,a_2,a_1,a_0}
+    \node[font=\scriptsize] at (\i*0.9,0.55) {$\lab$};
+  \foreach \thv [count=\i from 0] in {1,0,0,1,1,0,1,0,1}
+    \node[thb\thv,minimum width=9mm] at (\i*0.9,0) {\thv};
+  \foreach \k [count=\i from 0] in {8,7,6,5,4,3,2,1,0}
+    \node[font=\tiny,text=black!55] at (\i*0.9,-0.45) {біт \k};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (0.5,-0.7) -- (4.0,-0.7) node[midway,below=4pt,font=\scriptsize] {$b = 0011_2 = 3$};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (4.1,-0.7) -- (7.6,-0.7) node[midway,below=4pt,font=\scriptsize] {$a = 0101_2 = 5$};
+  \node[font=\small,anchor=west] at (8.0,0.1) {$r = 256 + 3\cdot 16 + 5 = 309$};
+  \node[font=\small,anchor=west] at (8.0,-0.5) {$5 + 3 + 1 = 9$: $s = 1001_2$, $c_{out} = 0$};
+\end{tikzpicture}
+\caption{Номер рядка ADD4 як 9 бітів входу: порт $a$ у бітах 0--3, порт $b$ у бітах 4--7, $c_{in}$ у біті 8.}
+\label{th:fig:add4row}
+\end{figure}
+
+\subsection{Дві міри ціни: NAND і AIG}\label{th:cost}
+
+Обидві міри логічні: рахуються лише логічні елементи. Дроти, перейменування шин (розділ~\ref{th:cat}) і, в AIG, інвертори безкоштовні. Фізичні величини (площа трасування, затримка дротів, розгалуження виходів і буфери) не враховуються; це окрема задача розміщення і трасування.
+
+\textbf{NAND.} Схема складається з вентилів $\mathrm{NAND}(x, y) = \neg(x \wedge y)$ з двома входами. Ціна $c_N(f)$ дорівнює найменшій кількості вентилів. Інвертор теж є вентилем: $\neg x = \mathrm{NAND}(x, x)$ коштує 1.
+
+\textbf{AIG} (and-inverter graph). Вузол обчислює $x \wedge y$. Кожне ребро, тобто вхід вузла або вихід схеми, може мати позначку інверсії, і вона нічого не коштує. Ціна $c_A(f)$ дорівнює найменшій кількості вузлів AND. Ребро з позначкою позначаємо $\bar{s}$, а сигнал з полярністю $\alpha \in \{0,1\}$ як $s^{\alpha} = s \oplus \alpha$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  inp/.style={font=\small},
+  inv/.style={-{Circle[open,length=5pt]}}]
+  \begin{scope}
+    \node[inp] (a) at (0,0.9) {$a$};
+    \node[inp] (b) at (0,-0.9) {$b$};
+    \node[g] (n1) at (1.4,0) {$n_1$};
+    \node[g] (n2) at (2.8,0.9) {$n_2$};
+    \node[g] (n3) at (2.8,-0.9) {$n_3$};
+    \node[g] (y) at (4.2,0) {$y$};
+    \draw[->] (a) -- (n1); \draw[->] (b) -- (n1);
+    \draw[->] (a) -- (n2); \draw[->] (n1) -- (n2);
+    \draw[->] (b) -- (n3); \draw[->] (n1) -- (n3);
+    \draw[->] (n2) -- (y); \draw[->] (n3) -- (y);
+    \node[font=\small,align=center] at (2.1,-1.8) {NAND: 4 вентилі};
+  \end{scope}
+  \begin{scope}[xshift=7cm]
+    \node[inp] (a) at (0,0.9) {$a$};
+    \node[inp] (b) at (0,-0.9) {$b$};
+    \node[g] (g1) at (1.6,0.9) {$g_1$};
+    \node[g] (g2) at (1.6,-0.9) {$g_2$};
+    \node[g] (y) at (3.2,0) {$y$};
+    \draw[->] (a) -- (g1); \draw[->] (b) -- (g1);
+    \draw[inv] (a) -- (g2); \draw[inv] (b) -- (g2);
+    \draw[inv] (g1) -- (y); \draw[inv] (g2) -- (y);
+    \node[font=\small,align=center] at (1.6,-1.8) {AIG: 3 вузли AND};
+  \end{scope}
+\end{tikzpicture}
+\caption{XOR у двох базисах. Кружечок на кінці ребра означає інверсію. В AIG $y = \overline{ab} \wedge \overline{\bar a \bar b}$. Так само позначені інверсні ребра на панелі.}
+\label{th:fig:xor}
+\end{figure}
+
+\textbf{Лема 1} (NAND з безкоштовними інверторами дорівнює AIG). Нехай $c_{N^{\circ}}(f)$ є ціною в базисі NAND, де ребра теж можуть мати безкоштовну інверсію. Тоді $c_{N^{\circ}}(f) = c_A(f)$.
+
+\emph{Доведення.} Візьмемо AIG і замінимо кожен вузол $v = x \wedge y$ вузлом $v' = \mathrm{NAND}(x, y) = \neg v$, а на кожному ребрі, що виходить з $v'$, змінимо позначку інверсії на протилежну. Споживач отримує $\neg v' = v$, тобто те саме значення. Кількість вузлів не змінилась, і перетворення оборотне. \hfill\rule{0.7ex}{0.7ex}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \begin{scope}
+    \node (x) at (0,0.5) {$x$};
+    \node (y) at (0,-0.5) {$y$};
+    \node[thbox,minimum width=12mm] (v) at (1.6,0) {AND};
+    \node (u1) at (3.6,0.5) {$u_1$};
+    \node (u2) at (3.6,-0.5) {$u_2$};
+    \draw[->] (x) -- (v); \draw[->] (y) -- (v);
+    \draw[->] (v) -- (u1); \draw[thinv] (v) -- (u2);
+    \node[font=\scriptsize] at (1.8,-1.1) {$u_1$ отримує $v$, $u_2$ отримує $\bar v$};
+  \end{scope}
+  \node[font=\large] at (4.7,0) {$\Leftrightarrow$};
+  \begin{scope}[xshift=6cm]
+    \node (x) at (0,0.5) {$x$};
+    \node (y) at (0,-0.5) {$y$};
+    \node[thbox,minimum width=12mm] (v) at (1.6,0) {NAND};
+    \node (u1) at (3.6,0.5) {$u_1$};
+    \node (u2) at (3.6,-0.5) {$u_2$};
+    \draw[->] (x) -- (v); \draw[->] (y) -- (v);
+    \draw[thinv] (v) -- (u1); \draw[->] (v) -- (u2);
+    \node[font=\scriptsize] at (1.8,-1.1) {позначки на виходах перевернуто};
+  \end{scope}
+\end{tikzpicture}
+\caption{Перетворення з леми 1. Вузол один і той самий, змінюються лише безкоштовні позначки на ребрах, що з нього виходять.}
+\label{th:fig:lemma1}
+\end{figure}
+
+Саме це перетворення виконує завантаження бібліотеки, коли файл записаний в іншому примітиві (розділ~\ref{th:store}).
+
+\textbf{Лема 2.} $c_A(f) \le c_N(f) \le 2\,c_A(f) + b$.
+
+\emph{Доведення.} Ліва нерівність: схема з NAND за лемою 1 є AIG з тією ж кількістю вузлів, причому інвертор $\mathrm{NAND}(x,x)$ стає вузлом $x \wedge x = x$, який розчиняється в ребро. Права: перетворимо мінімальний AIG з $k$ вузлів на NAND за лемою 1. Кожен сигнал (вхід або вузол) може знадобитися в обох полярностях, тоді на нього ставимо один інвертор і роздаємо його всім споживачам з інверсією. Сигналів $b + k$, тому $c_N \le k + (b + k)$. \hfill\rule{0.7ex}{0.7ex}
+
+Різниця між мірами помітна вже на малих схемах: XOR коштує 4 NAND і 3 AND (рис.~\ref{th:fig:xor}), повний суматор 9 і 7, помножувач 2×2 13 і 8 (усі ці мінімуми доведені SAT, розділ~\ref{th:sat}). На рис.~\ref{th:fig:nandaig} ці числа поставлено поруч з верхньою межею леми 2.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=9pt, width=11cm, height=5.2cm,
+  ymin=0, ymax=27, enlarge x limits=0.25,
+  xtick={1,2,3}, xticklabels={XOR ($b{=}2$), FA ($b{=}3$), MUL 2×2 ($b{=}4$)},
+  ylabel={вентилі}, ylabel style={font=\small}, tick label style={font=\small},
+  legend style={font=\small,at={(0.02,0.98)},anchor=north west,draw=black!30},
+  legend cell align=left,
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  ymajorgrids, grid style={black!10}]
+  \addplot[fill=accent!70,draw=accent!80!black] coordinates {(1,3) (2,7) (3,8)};
+  \addplot[fill=black!25,draw=black!60] coordinates {(1,4) (2,9) (3,13)};
+  \addplot[fill=white,draw=black!50,dashed] coordinates {(1,8) (2,17) (3,20)};
+  \legend{AIG $c_A$, NAND $c_N$, межа $2c_A + b$}
+\end{axis}
+\end{tikzpicture}
+\caption{Мінімальні ціни трьох малих схем у двох мірах і права межа леми 2. Ціна NAND лежить між $c_A$ і $2c_A + b$, у цих прикладах ближче до нижньої межі.}
+\label{th:fig:nandaig}
+\end{figure}
+
+\subsection{Чому порівнюємо в AIG}\label{th:aig}
+
+\textbf{Стандарт галузі.} ABC, основний відкритий інструмент логічного синтезу, зберігає і оптимізує схему як AIG, а якість технологічно незалежної оптимізації вимірює кількістю вузлів AND і рівнів (Mishchenko et al., 2006). Набір тестів EPFL поширюється, серед інших форматів, в AIGER, і початковий розмір кожного тесту подано як кількість вузлів AND і рівнів (Amarù et al., 2015); рекорди на ньому ведуться для відображення в LUT-6. Найближча до нашої постановка є в конкурсі IWLS 2022: за таблицями істинності 100 функцій з кількома виходами треба побудувати AIG з найменшою кількістю вузлів AND з двома входами. Yosys з командою \texttt{abc -g AND} відображає схему в AND і NOT; наш скрипт порівняння рахує лише AND. Отже, щоб порівнювати наші схеми з чужими, ціну треба рахувати в AIG.
+
+\textbf{Інваріантність до NPN.} Інверсія входу, перестановка входів і інверсія виходу нічого не коштують в AIG, тому $c_A(f)$ залежить лише від класу NPN функції $f$. Для кількох виходів інверсії і перестановка входів спільні для всіх виходів, а кожен вихід можна інвертувати окремо. Для функцій 4 змінних маємо $2^{16} = 65\,536$ функцій, 3\,984 класи за перестановками (P), 402 класи за перестановками й інверсіями входів (NP) і 222 класи NPN (рис.~\ref{th:fig:npn}). У базисі NAND інверсія коштує вентиль, і ціна інваріантна лише до перестановок. Тому в AIG один модуль бібліотеки покриває цілий клас: AND, NOR і $a \wedge \bar b$ є тим самим вузлом з різними позначками на ребрах (рис.~\ref{th:fig:onenode}). Сигнатура модулів у бібліотеці враховує перестановки портів однакової ширини і, в AIG, інверсії однобітних портів входу і виходу (розділ~\ref{th:signature}). Інверсію шини посилання не виражає, тому для шинних портів ця перевага поки не використана.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \foreach \x/\name/\ia/\ib/\formula in {0/AND/->/->/{a \wedge b}, 4.2/NOR/thinv/thinv/{\bar a \wedge \bar b}, 8.4/ANDN/->/thinv/{a \wedge \bar b}} {
+    \begin{scope}[xshift=\x cm]
+      \node (a) at (0,0.5) {$a$};
+      \node (b) at (0,-0.5) {$b$};
+      \node[thgate] (g) at (1.5,0) {$\wedge$};
+      \node (y) at (2.7,0) {$y$};
+      \draw[\ia] (a) -- (g); \draw[\ib] (b) -- (g);
+      \draw[->] (g) -- (y);
+      \node[font=\small] at (1.3,-1.05) {\name: $y = \formula$};
+    \end{scope}
+  }
+\end{tikzpicture}
+\caption{Три різні функції в AIG коштують по одному вузлу: відрізняються лише позначки інверсії на вхідних ребрах. У базисі NAND ті самі функції коштують 2, 4 і 3 вентилі.}
+\label{th:fig:onenode}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=22pt, width=10cm, height=5cm,
+  ymode=log, log origin=infty, ymin=100, ymax=300000,
+  xtick={1,2,3,4}, xticklabels={усі функції, класи P, класи NP, класи NPN},
+  tick label style={font=\small}, ylabel={кількість}, ylabel style={font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  point meta=explicit symbolic,
+  ymajorgrids, grid style={black!10}, enlarge x limits=0.18]
+  \addplot[fill=accent!60,draw=accent!80!black] coordinates {(1,65536)[65\,536] (2,3984)[3\,984] (3,402)[402] (4,222)[222]};
+\end{axis}
+\end{tikzpicture}
+\caption{Функції 4 змінних і їхні класи еквівалентності (логарифмічна шкала). Модуль бібліотеки в AIG покриває цілий клас NPN, тому розрізняти треба лише 222 форми замість 65\,536.}
+\label{th:fig:npn}
+\end{figure}
+
+\textbf{Режим у коді.} Константа \texttt{EE\_COST\_AIG} вибирає примітив. При 1 модуль $M_0$ є AND з таблицею \hex{8}, ребра мають позначку інверсії, ціна рахується в AND. При 0 примітив NAND з таблицею \hex{7}, позначок немає. Далі текст описує режим AIG, а відмінності NAND згадані там, де вони є.
+
+\section{Подання схеми}\label{th:repr}
+
+\subsection{Посилання на сигнал}\label{th:ref}
+
+Сигнал задається посиланням
+\[
+  \mathrm{Ref} = (\mathit{id},\ \mathit{port},\ \mathit{offset},\ \iota).
+\]
+Якщо $\mathit{id} < n$, де $n$ кількість портів входу задачі, посилання вказує на порт входу $\mathit{id}$. Якщо $n \le \mathit{id} < n + N$, воно вказує на вузол $\mathit{id} - n$. Значення \hex{FFFF} означає константу 0. Поле $\mathit{port}$ вибирає порт виходу джерела, $\mathit{offset}$ вибирає перший біт зрізу в цьому порту, $\iota \in \{0,1\}$ є позначкою інверсії. Два посилання \emph{збігаються за сигналом}, якщо в них однакові $\mathit{id}$, $\mathit{port}$, $\mathit{offset}$; \emph{рівні}, якщо до того ж однакові $\iota$.
+
+У коді це структура \texttt{Ref} на 5 байтів: \texttt{id} займає 16 бітів, \texttt{port}, \texttt{offset} і \texttt{inverted} по 8. Простір адрес $\mathit{id}$ показано на рис.~\ref{th:fig:idspace}: спершу йдуть порти входу задачі, за ними вузли генома, і одне особливе значення відведене під нуль.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[thbit,minimum width=30mm,minimum height=7mm,fill=black!7,font=\small] (in) at (0,0) {входи $0 \dots n{-}1$};
+  \node[thbit,minimum width=70mm,minimum height=7mm,fill=accent!20,font=\small,anchor=west] (nd) at (in.east) {вузли $n \dots n{+}N{-}1$ (вузол $\mathit{id} - n$)};
+  \node[font=\small,anchor=west] (gap) at ([xshift=3mm]nd.east) {$\cdots$};
+  \node[thbit,minimum width=17mm,minimum height=7mm,fill=white,font=\small,anchor=west] (z) at ([xshift=3mm]gap.east) {\hex{FFFF}};
+  \node[font=\scriptsize,below=1pt of z] {константа 0};
+  \node[font=\scriptsize,below=1pt of in,align=center] {порт $\mathit{id}$\\ задачі};
+  \node[font=\scriptsize,below=1pt of nd] {порт виходу вибирає поле $\mathit{port}$};
+\end{tikzpicture}
+\caption{Куди вказує поле $\mathit{id}$. Для FA $n = 3$: $\mathit{id} = 0, 1, 2$ означають $a$, $b$, $c_{in}$, а $\mathit{id} = 3$ є першим вузлом генома.}
+\label{th:fig:idspace}
+\end{figure}
+
+\subsection{Геном}\label{th:genome}
+
+Геном має $N$ вузлів і $m$ генів виходу. Вузол $i$ складається з гена функції $f_i$ і 16 генів входу, кожен з яких є посиланням. Ген функції вибирає модуль бібліотеки з діапазону $[\mathit{first}, \mathit{allowed})$. Ген виходу задає один біт виходу задачі. Для мутації кожне посилання розбите на три частини: $\mathit{id}$, $\mathit{port}$ і $\mathit{offset}$ разом з $\iota$ (розділ~\ref{th:invert}). Разом генів
+\[
+  G = N\,(1 + 3 \cdot 16) + 3m = 49N + 3m,
+\]
+при $N = 256$ і $m = 8$ це $12\,568$ генів. Розкладку одного вузла показано на рис.~\ref{th:fig:strip}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  gc/.style={draw,minimum height=7mm,font=\scriptsize,inner sep=1pt,anchor=west},
+  used/.style={gc,fill=accent!20},
+  spare/.style={gc,fill=black!6,text=black!50}]
+  \node[gc,fill=accent!45,minimum width=8mm] (f) at (0,0) {$f_i$};
+  \node[used,minimum width=8mm] (i0) at (f.east) {$\mathit{id}$};
+  \node[used,minimum width=9mm] (p0) at (i0.east) {$\mathit{port}$};
+  \node[used,minimum width=10mm] (o0) at (p0.east) {$\mathit{off},\iota$};
+  \node[used,minimum width=8mm] (i1) at ([xshift=1.5pt]o0.east) {$\mathit{id}$};
+  \node[used,minimum width=9mm] (p1) at (i1.east) {$\mathit{port}$};
+  \node[used,minimum width=10mm] (o1) at (p1.east) {$\mathit{off},\iota$};
+  \node[spare,minimum width=27mm] (i2) at ([xshift=1.5pt]o1.east) {вхід 2};
+  \node[spare,minimum width=12mm] (dots) at ([xshift=1.5pt]i2.east) {$\cdots$};
+  \node[spare,minimum width=27mm] (i15) at ([xshift=1.5pt]dots.east) {вхід 15};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (i0.north west) -- (o0.north east) node[midway,above=4pt,font=\scriptsize] {вхід 0: 3 гени};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (i1.north west) -- (o1.north east) node[midway,above=4pt,font=\scriptsize] {вхід 1};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (f.south west) -- (i15.south east) node[midway,below=4pt,font=\scriptsize] {вузол $i$: $1 + 3\cdot 16 = 49$ генів};
+  \node[font=\scriptsize,text=black!55,above=1pt of dots] {не читаються при $\mathrm{arity}=2$};
+\end{tikzpicture}
+\caption{Гени одного вузла. Для примітива AND працюють ген функції і перші два входи (зелені). Решта 14 входів зберігаються і стануть робочими, коли мутація поставить у $f_i$ модуль з більшою кількістю портів. Ген виходу має ті самі три частини, що й вхід.}
+\label{th:fig:strip}
+\end{figure}
+
+\textbf{Ациклічність.} Вузол $i$ може посилатися лише на $\mathit{id} < n + i$, тобто на входи і на вузли з меншим номером. Виходи можуть посилатися на будь-який $\mathit{id} < n + N$. Отже, граф завжди ациклічний, і порядок вузлів у геномі вже топологічний.
+
+\textbf{Розв'язання зрізу.} Вхід $k$ модуля має ширину $w$. Ген $(\mathit{id}, p, o, \iota)$ перетворюється на зріз за правилом: нехай джерело має порти ширин $v_0, \dots, v_{P-1}$ (вхід задачі має один порт). Складаємо за порядком список придатних портів $L_w = (p_0, p_1, \dots)$, тобто тих, у яких $v \ge w$, і беремо $p^* = L_w[\,p \bmod |L_w|\,]$. Тоді
+\[
+  o^* = o \bmod (v_{p^*} - w + 1), \qquad \text{зріз} = \text{біти } o^*, \dots, o^* + w - 1 \text{ порту } p^*,
+\]
+а позначка $\iota$ зберігається лише при $w = 1$. Якщо жоден порт не має ширини хоча б $w$, зріз є константою 0. Правило визначене для будь-якого значення гена, тому мутація ніколи не створює недопустимого генотипу і ремонт не потрібен. Інверсія шини не підтримується: шина з позначкою означала б інверсію кожного біта окремо, і поки така потреба не виникала. Списки $L_w$ для кожного модуля і кожної ширини рахуються один раз при завантаженні бібліотеки (структура \texttt{PortFit}, прапор \texttt{EE\_PORT\_BUCKETS}).
+
+\begin{example}[: зріз з виходу ADD4]
+Джерело є вузлом ADD4 з портами виходу $s$ (ширина 4) і $c_{out}$ (ширина 1). Споживач має вхід ширини $w = 2$, ген містить $p = 3$, $o = 5$, $\iota = 1$.
+\begin{enumerate}[label=\arabic*.]
+  \item Придатні порти при $w = 2$: лише $s$, отже $L_2 = (s)$ і $p^* = L_2[3 \bmod 1] = s$.
+  \item Допустимі початки зрізу: $0, 1, 2$, бо $4 - 2 + 1 = 3$. Отже, $o^* = 5 \bmod 3 = 2$, зріз $s[3{:}2]$.
+  \item Ширина 2, тому позначку $\iota$ відкинуто.
+\end{enumerate}
+Той самий ген на вході ширини 1 дає інший результат: $L_1 = (s, c_{out})$, $p^* = L_1[3 \bmod 2] = c_{out}$, $o^* = 5 \bmod 1 = 0$, і позначка лишається: вхід отримує $\bar c_{out}$.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[font=\small,anchor=east] at (-0.4,0) {виходи ADD4};
+  \foreach \lab/\f [count=\i from 0] in {s_0/thb0,s_1/thb0,s_2/thb1,s_3/thb1} {
+    \node[\f,minimum width=9mm] (s\i) at (\i*0.9,0) {$\lab$};
+  }
+  \node[thb0,minimum width=9mm] (co) at (4.4,0) {$c_{out}$};
+  \draw[decorate,decoration={brace,amplitude=4pt}] ([yshift=2pt]s0.north west) -- ([yshift=2pt]s3.north east) node[midway,above=4pt,font=\scriptsize] {порт $s$, $v = 4$};
+  \node[font=\scriptsize,above=6pt of co] {порт $c_{out}$, $v = 1$};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] ([yshift=-2pt]s2.south west) -- ([yshift=-2pt]s3.south east) node[midway,below=5pt,font=\scriptsize] (sl) {зріз для $w=2$};
+  \node[font=\scriptsize,anchor=west] at (6.2,0.3) {ген $(\mathit{id}, p{=}3, o{=}5, \iota{=}1)$};
+  \node[font=\scriptsize,anchor=west] at (6.2,-0.2) {$w=2$: $s[3{:}2]$, без інверсії};
+  \node[font=\scriptsize,anchor=west] at (6.2,-0.7) {$w=1$: $\bar c_{out}$};
+\end{tikzpicture}
+\caption{Один ген посилання дає різні зрізи залежно від ширини входу споживача.}
+\label{th:fig:slice}
+\end{figure}
+
+\textbf{Активні вузли.} Множина $A$ є найменшою множиною, що містить вузли, на які посилаються виходи, і разом з кожним вузлом містить вузли, на які посилаються його перші $\mathrm{arity}(f_i)$ генів входу. Решта генів входу вузла не впливає на результат, але зберігається: коли функція зміниться на модуль з більшою кількістю портів, ці гени стануть робочими. Неактивні вузли теж зберігаються і накопичують нейтральні зміни. $A$ рахується одним проходом від останнього вузла до першого: спершу позначаються вузли, на які вказують виходи, далі кожен позначений вузол позначає свої джерела. Оскільки джерела завжди мають менший номер, одного проходу вистачає.
+
+\textbf{Фенотип.} Активні вузли в порядку номерів з розв'язаними зрізами утворюють нетлист: список вузлів, кожен з яких викликає модуль бібліотеки і має розв'язані посилання на входи. Нетлист є формою, у якій схеми зберігаються, розгортаються, майняться і стають тілами модулів.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  cell/.style={draw,minimum height=15pt,font=\scriptsize,inner sep=2pt},
+  act/.style={cell,fill=accent!12},
+  off/.style={cell,fill=black!6,text=black!45},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  inv/.style={-{Circle[open,length=5pt]}}]
+  \node[act,anchor=west] (c2) at (0,0) {2: AND$(a, b)$};
+  \node[act,anchor=west] (c3) at ([xshift=2pt]c2.east) {3: AND$(\bar a, \bar b)$};
+  \node[off,anchor=west] (c4) at ([xshift=2pt]c3.east) {4: AND$(g_2, a)$};
+  \node[act,anchor=west] (c5) at ([xshift=2pt]c4.east) {5: AND$(\bar g_2, \bar g_3)$};
+  \node[cell,anchor=west] (o) at ([xshift=8pt]c5.east) {$y \leftarrow 5$};
+  \node[font=\small,anchor=east] at ([xshift=-4pt]c2.west) {геном};
+  \node[font=\scriptsize,text=black!55,anchor=north] at (c4.south) {неактивний};
+  \begin{scope}[yshift=-2.2cm,xshift=1.5cm]
+    \node (a) at (0,0.6) {$a$};
+    \node (b) at (0,-0.6) {$b$};
+    \node[g] (g2) at (1.6,0.6) {$g_2$};
+    \node[g] (g3) at (1.6,-0.6) {$g_3$};
+    \node[g] (g5) at (3.2,0) {$g_5$};
+    \node (y) at (4.4,0) {$y$};
+    \draw[->] (a) -- (g2); \draw[->] (b) -- (g2);
+    \draw[inv] (a) -- (g3); \draw[inv] (b) -- (g3);
+    \draw[inv] (g2) -- (g5); \draw[inv] (g3) -- (g5);
+    \draw[->] (g5) -- (y);
+    \node[font=\small,anchor=west] at (5.0,0) {нетлист: 3 вузли, ціна 3};
+  \end{scope}
+  \draw[->,black!50] (c3.south) ++(0,-0.35) -- ++(0,-0.6);
+\end{tikzpicture}
+\caption{Геном XOR з $n = 2$ входами і чотирма вузлами. Вузол 4 не досяжний з виходу і не входить у нетлист.}
+\label{th:fig:genome}
+\end{figure}
+
+Прохід, що знаходить $A$ для генома з рис.~\ref{th:fig:genome}, показано в табл.~\ref{th:tab:active}. Тут $\mathit{id}$ вузлів дорівнює $2, \dots, 5$, бо $\mathit{id} = 0, 1$ зайняті входами $a$ і $b$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}cllll@{}}
+\toprule
+крок & вузол & позначений? & джерела & нові позначки\\
+\midrule
+0 & вихід $y$ & & 5 & 5\\
+1 & 5 & так & 2, 3 & 2, 3\\
+2 & 4 & ні & 2, $a$ & пропущено\\
+3 & 3 & так & $a$, $b$ & входи, нічого\\
+4 & 2 & так & $a$, $b$ & входи, нічого\\
+\midrule
+\multicolumn{5}{@{}l}{результат: $A = \{2, 3, 5\}$, ціна $w = 3$, вузол 4 зберігається в геномі як заготовка}\\
+\bottomrule
+\end{tabular}
+\caption{Пошук активних вузлів одним проходом від кінця генома.}
+\label{th:tab:active}
+\end{table}
+
+\subsection{Модулі і бібліотека}\label{th:library}
+
+\textbf{Модуль} $M$ має порти входу ширин $u_1, \dots, u_p$, порти виходу ширин $v_1, \dots, v_q$ і тіло $B_M$: нетлист, вузли якого викликають модулі з меншим номером. З тіла рахуються таблиця істинності $T_M$ (по колонці на кожен біт виходу), рівень, ціна і ключ сигнатури. Модуль $M_0$ є примітивом без тіла. Обмеження формату: до 16 портів входу, до 8 портів виходу, ширина порту до 16 бітів, разом до 16 бітів входу на модуль, до 256 модулів у бібліотеці (\texttt{EE\_MAX\_MODULES}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[draw,thick,minimum width=30mm,minimum height=24mm,align=center,font=\small] (m) at (0,0) {\textbf{FA}\\[2pt]\scriptsize тіло: 7 вузлів AND\\\scriptsize рівень 1, ціна 7};
+  \foreach \lab/\y in {a/0.75,b/0,c_{in}/-0.75} {
+    \draw[<-] ([yshift=\y cm]m.west) -- ++(-0.9,0) node[left,font=\small] {$\lab$};
+  }
+  \foreach \lab/\y in {s/0.4,c_{out}/-0.4} {
+    \draw[->] ([yshift=\y cm]m.east) -- ++(0.9,0) node[right,font=\small] {$\lab$};
+  }
+  \node[font=\scriptsize,anchor=west,align=left] at (3.3,0) {$u = (1, 1, 1)$\\$v = (1, 1)$};
+  \begin{scope}[xshift=6.3cm,yshift=1.0cm]
+    \node[font=\scriptsize,anchor=east] at (-0.15,0) {$T_s$};
+    \thbits{0}{0}{1,0,0,1,0,1,1,0}
+    \node[font=\scriptsize,anchor=west] at (3.85,0) {\hex{96}};
+    \node[font=\scriptsize,anchor=east] at (-0.15,-0.6) {$T_{c_{out}}$};
+    \thbits{0}{-0.6}{1,1,1,0,1,0,0,0}
+    \node[font=\scriptsize,anchor=west] at (3.85,-0.6) {\hex{E8}};
+    \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0}
+      \node[font=\tiny,text=black!55] at (\i*0.5,-1.05) {\q};
+    \node[font=\scriptsize] at (1.75,-1.45) {індекс $q$ (біт 0 праворуч)};
+  \end{scope}
+\end{tikzpicture}
+\caption{Модуль FA. Праворуч його таблиця: по одному слову на кожен біт виходу. Біт $q$ слова дорівнює значенню виходу, коли входи модуля утворюють число $q$. Значення \hex{96} і \hex{E8} збігаються з колонками $s$ і $c_{out}$ табл.~\ref{th:tab:fa}.}
+\label{th:fig:famodule}
+\end{figure}
+
+\textbf{Рівень і ціна.}
+\[
+  \mathrm{level}(M_0) = 0, \qquad \mathrm{level}(M) = 1 + \max_{v \in B_M} \mathrm{level}(f_v),
+\]
+\[
+  w(M_0) = 1, \qquad w(M) = \sum_{v \in B_M} \kappa(v), \qquad
+  \kappa(v) = \begin{cases} 0, & f_v = M_0 \text{ і обидва входи рівні},\\ w(f_v) & \text{інакше}. \end{cases}
+\]
+Вузол $x \wedge x$ дорівнює $x$, тому коштує 0; після згортання (розділ~\ref{th:flatten}) таких вузлів у тілах немає, а в геномі вони трапляються і працюють як буфер. Вузол $x \wedge \bar x = 0$ у геномі коштує 1, згортання замінює його константою. Ціна модуля дорівнює кількості AND у його тілі після повного розгортання. Ціни рахуються в порядку бібліотеки, кожна один раз.
+
+\textbf{Що рахує $w$.} Ціна схеми є сумою $\kappa$ по активних вузлах, тобто верхньою оцінкою кількості AND після розгортання. Оцінка може бути завищена з трьох причин:
+\begin{itemize}
+  \item модуль коштує повну ціну, навіть якщо використано лише частину його виходів: FA, з якого взято тільки перенос, коштує 7;
+  \item однакова логіка у двох вузлах рахується двічі, бо структурного хешування між вузлами немає;
+  \item вузол AND з входами, що стали рівними лише після підстановки в тіло, при розгортанні згортається.
+\end{itemize}
+Для пласкої схеми з самих AND без вузлів $x \wedge \bar x$ оцінка точна.
+
+\textbf{Порівняння з модульним CGP.} Найближчий відомий метод є Embedded CGP, або модульний CGP (Walker \& Miller, 2005, 2008). Там оператор compress під час еволюції випадково захоплює відрізок генома в модуль, expand розпаковує його назад, а тіло модуля далі еволюціонує окремими мутаціями (точкова мутація, додавання і видалення входів і виходів). Модуль живе в списку модулів найкращої особини, і він не може містити інших модулів. Наші модулі відрізняються в чотирьох місцях: бібліотека існує поза геномом і поповнюється між раундами майнінгом повторюваних підсхем (розділ~\ref{th:mining}); тіло модуля під час пошуку незмінне; модулі вкладені на довільну глибину (рівень); порти мають ширину до 16 бітів, а модулі мають ціну в AND, яку бачить пристосованість. В ECGP пристосованість рахує лише правильні біти, і модулі слугують прискоренню пошуку; у нас вони ще й несуть ціну, тому заміна модуля дешевшим еквівалентом є кроком оптимізації.
+
+\textbf{Ієрархія.} Тіло ADD$_{2k}$ складається з двох ADD$_k$, тому в базовій бібліотеці FA коштує 7, ADD2 14, ADD4 28 AND при тілах з 7, 2 і 2 вузлів (рис.~\ref{th:fig:hier}). Еволюція на рівні модулів бачить ADD4 як один вузол, хоча він коштує 28.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  m/.style={draw,rounded corners=2pt,minimum width=18mm,minimum height=8mm,font=\small,align=center}]
+  \node[m] (and) at (0,0) {AND\\[-2pt]\scriptsize рівень 0, ціна 1};
+  \node[m] (fa) at (3.3,0) {FA\\[-2pt]\scriptsize рівень 1, ціна 7};
+  \node[m] (a2) at (6.6,0) {ADD2\\[-2pt]\scriptsize рівень 2, ціна 14};
+  \node[m] (a4) at (9.9,0) {ADD4\\[-2pt]\scriptsize рівень 3, ціна 28};
+  \draw[->] (and) -- node[above,font=\scriptsize] {7 вузлів} (fa);
+  \draw[->] (fa) -- node[above,font=\scriptsize] {2 вузли} (a2);
+  \draw[->] (a2) -- node[above,font=\scriptsize] {2 вузли} (a4);
+\end{tikzpicture}
+\caption{Ланцюжок модулів базової бібліотеки. Стрілка означає «тіло складається з».}
+\label{th:fig:hier}
+\end{figure}
+
+\subsection{Склеювання шин: модулі CAT}\label{th:cat}
+
+\textbf{Проблема.} Вхід вузла задається одним посиланням $(\mathit{id}, \mathit{port}, \mathit{offset})$, тобто порт ширини $w$ бере $w$ бітів поспіль з \emph{одного} порту одного джерела. Шину з бітів різних вузлів подати неможливо. MUX4 це три MUX2, але третій MUX2 має отримати на вхід даних $d[1{:}0]$ виходи двох перших, і такого посилання немає. На суматорах це не заважало: ADD4 бере в ADD2 суцільні зрізи $a[1{:}0]$ і $a[3{:}2]$.
+
+\textbf{Розв'язок.} У бібліотеку додаються модулі склеювання $\mathrm{CAT}_w$ для $w \in \{1, 2, 4\}$: два порти входу ширини $w$, один порт виходу ширини $2w$, $\mathrm{CAT}_w(x, y) = \{y, x\}$. Тіло $\mathrm{CAT}_w$ не має жодного вузла: біт $b$ виходу є посиланням на біт $b$ входу $x$ при $b < w$ і на біт $b - w$ входу $y$ інакше. Звідси без окремих правил:
+\begin{itemize}
+  \item ціна $\mathrm{CAT}_w$ дорівнює 0, бо ціна модуля це сума цін вузлів тіла;
+  \item таблиця рахується з тіла звичайним шляхом;
+  \item при розгортанні до вентилів вузол $\mathrm{CAT}_w$ зникає: кожен біт його виходу відображається на біт джерела, тобто це перейменування дротів.
+\end{itemize}
+MUX4 тоді записується як $\mathrm{MUX2}(\mathrm{CAT}_1(\mathrm{MUX2}(d[1{:}0], s_0), \mathrm{MUX2}(d[3{:}2], s_0)), s_1)$: 4 блоки, ціна 9, після розгортання рівно 9 вентилів (рис.~\ref{th:fig:mux4}). Модулі CAT закріплені, тому проріджування їх не видаляє, а повторно вони не додаються, бо мають той самий ключ.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[thbox,minimum width=15mm] (m1) at (0,0.9) {MUX2\\[-2pt]\scriptsize ціна 3};
+  \node[thbox,minimum width=15mm] (m2) at (0,-0.9) {MUX2\\[-2pt]\scriptsize ціна 3};
+  \node[thbox,minimum width=13mm,dashed] (cat) at (2.8,0) {CAT$_1$\\[-2pt]\scriptsize ціна 0};
+  \node[thbox,minimum width=15mm] (m3) at (5.6,0) {MUX2\\[-2pt]\scriptsize ціна 3};
+  \node (d10) at (-2.3,1.15) {$d[1{:}0]$};
+  \node (d32) at (-2.3,-0.65) {$d[3{:}2]$};
+  \node (s0) at (-2.3,0) {$s_0$};
+  \node (s1) at (4.2,-1.2) {$s_1$};
+  \node (y) at (7.3,0) {$y$};
+  \draw[->] (d10) -- (m1.west |- d10);
+  \draw[->] (d32) -- (m2.west |- d32);
+  \draw[->] (s0.east) -- ([yshift=1mm]m1.south west);
+  \draw[->] (s0.east) -- ([yshift=-1mm]m2.north west);
+  \draw[->] (m1.east) -- node[above,font=\scriptsize] {$x$} (cat.north west);
+  \draw[->] (m2.east) -- node[below,font=\scriptsize] {$y$} (cat.south west);
+  \draw[->] (cat) -- node[above,font=\scriptsize] {2 біти} (m3);
+  \draw[->] (s1) -| (m3.south);
+  \draw[->] (m3) -- (y);
+\end{tikzpicture}
+\caption{MUX4 з трьох MUX2. CAT$_1$ збирає два однобітні сигнали з різних вузлів у шину ширини 2, яку можна подати одним посиланням. Сума цін $3 + 3 + 0 + 3 = 9$.}
+\label{th:fig:mux4}
+\end{figure}
+
+\textbf{Інші модулі дротів.} Той самий прийом (тіло без вузлів, виходи посилаються на входи або на константу 0) дає цілу родину безкоштовних операцій. Програма на старті пише їх у файл \texttt{assets/library/wires.lib}, який у виборі бібліотек позначено за замовчуванням і який можна вимкнути однією галочкою:
+\begin{center}\small
+\begin{tabular}{@{}lp{0.62\linewidth}@{}}
+\toprule
+модуль & що робить\\
+\midrule
+CAT1, CAT2, CAT4, CAT1\_3, CAT3\_1 & склеювання двох шин у одну\\
+SHL$k$\_$w$, SHR$k$\_$w$ & зсув шини ширини $w \in \{4, 8\}$ на константу $k$ з нулями; $k \in \{1, 2\}$ для $w = 4$, $k \in \{1, 2, 4\}$ для $w = 8$\\
+REV$w$, SWAP$w$ & розворот шини, обмін половинок\\
+BC2, BC4, BC8 & розмноження одного біта на шину\\
+NOT2, NOT4, NOT8 & інверсія всіх бітів шини (лише в AIG, де інверсія безкоштовна)\\
+MUXB4 & шинний мультиплексор $y = s\,?\,b : a$ на 4 біти; єдиний з них не безкоштовний, 12 AND\\
+\bottomrule
+\end{tabular}
+\end{center}
+Поруч генерується \texttt{gates.lib} з вентилями (лише в AIG, бо OR тут це AND з інвертованими входами і виходом). Редукційні R\_AND$n$ і R\_OR$n$, $n = 2, 3, 4$, мають $n$ однобітних входів і один вихід, ціна $n - 1$. Вертикальні AND$w$ і OR$w$, $w = 2, 4, 8$, рахують побітово дві шини ширини $w$, ціна $w$. MASK2 і MASK4 рахують шину AND один біт. Підкреслення в R\_OR відрізняє редукцію від циклічного зсуву ROR4. R\_AND2 є звичайним модулем з одним вузлом у тілі, тому етап «лише з блоків» (розділ~\ref{th:blocks}) його не виключає: примітив заборонено, а блок R\_AND2 дозволено. Виключення примітива колись мало сенс, бо в мірі NAND етап модулів збирав пласку схему з самих NAND і ігнорував блоки; з бібліотекою, де вентилі є такими самими блоками, як MUX2 чи CAT, це обмеження фактично знімається. Тому зараз \texttt{EE\_BLOCKS\_ONLY} = 0: примітив AND дозволено і на етапі модулів, щоб пошук міг, наприклад, замаскувати один біт без цілого блока.
+
+Кожна така операція перетворює кілька узгоджених мутацій на одну: шар зсувача стає вузлом MUXB4 на входах $x$ і SHL$k$($x$). Ціна за це в тому, що ширшає вибір модуля при мутації гена функції; адаптивні ваги (розділ~\ref{th:weights}) частково це компенсують.
+
+\section{Обчислення і пристосованість}\label{th:eval}
+
+\subsection{Колонки бітів}\label{th:columns}
+
+Кожен біт сигналу зберігається як колонка з $R$ бітів у $W = \max(1, R/64)$ словах. Колонка входу $x_i$ має одиницю в рядках, де біт $i$ номера рядка дорівнює 1. Еталонні колонки $t_j$ рахуються один раз з функції задачі. Якщо $R < 64$, маска $\mu = 2^R - 1$ відрізає зайві біти останнього слова; інакше $\mu$ складається з одиниць. Одна побітова операція над колонками обчислює вентиль для 64 рядків, інструкція AVX2 для 256.
+
+\textbf{Що це означає на практиці.} Таблицю істинності програма зберігає «боком»: замість $R$ рядків по $b + m$ бітів вона тримає $b + m$ колонок по $R$ бітів. Рядок $r$ таблиці стає бітом номер $r$ у кожній колонці. Для FA (табл.~\ref{th:tab:fa}) це п'ять колонок по 8 бітів, і кожна вміщується в одне слово \texttt{u64} (рис.~\ref{th:fig:columns}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  % таблиця FA по рядках, рядок 0 вгорі
+  \foreach \r in {0,...,7} \node[font=\tiny,text=black!55] at (-0.55,-\r*0.5) {$r{=}\r$};
+  \foreach \lab [count=\c from 0] in {a,b,c_{in},s,c_{out}} \node[font=\scriptsize] at (\c*0.5,0.5) {$\lab$};
+  \foreach \c/\col in {0/{0,1,0,1,0,1,0,1},1/{0,0,1,1,0,0,1,1},2/{0,0,0,0,1,1,1,1},3/{0,1,1,0,1,0,0,1},4/{0,0,0,1,0,1,1,1}} {
+    \foreach \thv [count=\r from 0] in \col {\node[thb\thv] at (\c*0.5,-\r*0.5) {\thv};}
+  }
+  \draw[accent,thick,rounded corners=1pt] (-0.27,0.27) rectangle (0.27,-3.77);
+  \node[font=\scriptsize,align=center] at (1.0,-4.3) {таблиця за рядками};
+  \draw[->,thick,black!50] (2.6,-1.75) -- node[above,font=\scriptsize] {повернути} (3.9,-1.75);
+  % колонки як слова, біт 7 ліворуч
+  \begin{scope}[xshift=4.6cm]
+    \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0} \node[font=\tiny,text=black!55] at (\i*0.5,0.5) {\q};
+    \foreach \lab/\bits/\hx [count=\k from 0] in {a/{1,0,1,0,1,0,1,0}/AA, b/{1,1,0,0,1,1,0,0}/CC, c_{in}/{1,1,1,1,0,0,0,0}/F0, s/{1,0,0,1,0,1,1,0}/96, c_{out}/{1,1,1,0,1,0,0,0}/E8} {
+      \node[font=\scriptsize,anchor=east] at (-0.35,-\k*0.7) {$\lab$};
+      \thbits{0}{-\k*0.7}{\bits}
+      \node[font=\scriptsize,anchor=west] at (3.85,-\k*0.7) {\hex{\hx}};
+    }
+    \draw[accent,thick,rounded corners=1pt] (-0.27,0.27) rectangle (3.77,-0.27);
+    \node[font=\scriptsize] at (1.75,-3.55) {колонки: біт $r$ є рядком $r$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Таблиця FA і ті самі дані як колонки. Колонку $a$ (обведено) читаємо знизу вгору: рядки $7, \dots, 0$ дають $10101010_2 = $ \hex{AA}. Вхідні колонки однакові для всіх задач з трьома входами, вихідні $t_s = $ \hex{96} і $t_{c_{out}} = $ \hex{E8} є еталоном.}
+\label{th:fig:columns}
+\end{figure}
+
+\textbf{Слово і маска.} У FA лише 8 рядків, а слово має 64 біти. Код кладе рядок $r$ у біт $r$, тож корисні біти 0--7, а біти 8--63 завжди нулі у вхідних колонках. Маска $\mu = 2^8 - 1 = $ \hex{FF} потрібна там, де після інверсії в старших бітах з'являються одиниці (приклад у розділі~\ref{th:genome-eval}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[thbg,minimum width=56mm,font=\scriptsize] (hi) at (0,0) {біти 63 \dots 8: нулі, поза маскою $\mu$};
+  \thbits{3.05}{0}{1,0,1,0,1,0,1,0}
+  \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0} \node[font=\tiny,text=black!55] at (3.05+\i*0.5,-0.45) {\q};
+  \node[font=\scriptsize,anchor=west] at (7.0,0) {$x_0$ для $R = 8$: \hex{00000000000000AA}};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (2.8,0.35) -- (6.8,0.35) node[midway,above=4pt,font=\scriptsize] {$\mu = $ \hex{FF}};
+\end{tikzpicture}
+\caption{Колонка входу $a$ задачі FA як одне 64-бітне слово.}
+\label{th:fig:word}
+\end{figure}
+
+Шаблон вхідних колонок не залежить від задачі, тільки від номера біта $k$. У межах одного слова для $k < 6$ він повторюється з періодом $2^{k+1}$ бітів; для $k \ge 6$ кожне слово цілком складається з нулів або одиниць, і слова чергуються блоками по $2^{k-6}$ (функція \texttt{ee\_pattern\_column}):
+\begin{center}\small
+\begin{tabular}{@{}cl@{\qquad}cl@{}}
+\toprule
+$k$ & слово & $k$ & слово\\
+\midrule
+0 & \hex{AAAAAAAAAAAAAAAA} & 3 & \hex{FF00FF00FF00FF00}\\
+1 & \hex{CCCCCCCCCCCCCCCC} & 4 & \hex{FFFF0000FFFF0000}\\
+2 & \hex{F0F0F0F0F0F0F0F0} & 5 & \hex{FFFFFFFF00000000}\\
+\midrule
+\multicolumn{4}{@{}l}{$k \ge 6$: слово $u$ дорівнює \hex{FFFFFFFFFFFFFFFF}, якщо біт $k-6$ числа $u$ дорівнює 1, інакше 0}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Вентиль для всіх рядків одразу.} Щоб порахувати $a \wedge b$ в усіх 8 рядках FA, досить однієї інструкції \texttt{and} над двома словами (рис.~\ref{th:fig:andcol}). Результат \hex{88} має одиниці в бітах 3 і 7, тобто саме в рядках, де $a = b = 1$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0} \node[font=\tiny,text=black!55] at (\i*0.5,0.5) {\q};
+  \node[font=\small,anchor=east] at (-0.4,0) {$a$};
+  \thbits{0}{0}{1,0,1,0,1,0,1,0}
+  \node[font=\small,anchor=west] at (3.9,0) {\hex{AA}};
+  \node[font=\small,anchor=east] at (-0.4,-0.6) {$b$};
+  \thbits{0}{-0.6}{1,1,0,0,1,1,0,0}
+  \node[font=\small,anchor=west] at (3.9,-0.6) {\hex{CC}};
+  \draw[thick] (-0.3,-0.95) -- (3.8,-0.95);
+  \node[font=\small,anchor=east] at (-0.4,-1.3) {$a \wedge b$};
+  \thbits{0}{-1.3}{1,0,0,0,1,0,0,0}
+  \node[font=\small,anchor=west] at (3.9,-1.3) {\hex{88}};
+  \node[font=\small,anchor=west,align=left] at (5.4,-0.6) {одна інструкція \texttt{and} на 64 рядки;\\ AVX2 \texttt{vpand} на 256 рядків};
+\end{tikzpicture}
+\caption{AND двох колонок FA. Кожна пара бітів, що стоять один над одним, належить одному рядку таблиці.}
+\label{th:fig:andcol}
+\end{figure}
+
+\textbf{Більші задачі.} У ADD4 $R = 512$, отже кожна колонка займає $W = 8$ слів. Ядро AVX2 бере по 4 слова за інструкцію, тож вентиль на всіх 512 рядках коштує дві інструкції \texttt{and} (рис.~\ref{th:fig:avx}). Пам'ять теж мала: колонки всіх 9 входів ADD4 займають $9 \cdot 8 \cdot 8 = 576$ байтів.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \foreach \w in {0,...,7} {
+    \pgfmathtruncatemacro{\sh}{\w<4 ? 15 : 35}
+    \node[thbit,minimum width=13mm,minimum height=6mm,fill=accent!\sh,font=\scriptsize] at (\w*1.35,0) {слово \w};
+    \pgfmathtruncatemacro{\lo}{64*\w}
+    \pgfmathtruncatemacro{\hi}{64*\w+63}
+    \node[font=\tiny,text=black!55] at (\w*1.35,-0.5) {рядки \lo--\hi};
+  }
+  \draw[decorate,decoration={brace,amplitude=4pt}] (-0.65,0.4) -- (4.7,0.4) node[midway,above=4pt,font=\scriptsize] {регістр AVX2 №1};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (4.75,0.4) -- (10.1,0.4) node[midway,above=4pt,font=\scriptsize] {регістр AVX2 №2};
+\end{tikzpicture}
+\caption{Колонка ADD4: 512 рядків у 8 словах, два регістри AVX2.}
+\label{th:fig:avx}
+\end{figure}
+
+\subsection{Обчислення модуля}\label{th:module-eval}
+
+\textbf{Примітив.} Для входів $a$, $b$ з позначками $\iota_a$, $\iota_b$
+\[
+  y = (a \oplus \iota_a \mathbf{1}) \wedge (b \oplus \iota_b \mathbf{1}),
+\]
+де $\mathbf{1}$ колонка з одиниць. Колонки з позначкою спершу інвертуються в окремий буфер, потім ядро AND працює як звичайно. У режимі NAND $y = \neg(a \wedge b)$ і позначок немає.
+
+\textbf{Таблиця (LUT).} Модуль з $a \le 6$ бітами входу обчислюється з таблиці $T_j \in \{0,1\}^{2^a}$ для кожного біта виходу $j$ як диз'юнкція мінтермів:
+\[
+  y_j = \bigvee_{q\colon T_j[q] = 1}\ \bigwedge_{k=0}^{a-1} \ell_k^{q_k}, \qquad \ell_k^1 = x_k,\quad \ell_k^0 = \neg x_k,
+\]
+де $q_k$ біт $k$ числа $q$. Простими словами: для кожної комбінації входів $q$, на якій таблиця дає 1, програма будує колонку «входи модуля зараз дорівнюють $q$» (мінтерм) і об'єднує такі колонки через OR. Комбінації з $T_j[q] = 0$ пропускаються (функції \texttt{ee\_kernel\_lut}, \texttt{ee\_lut\_word}).
+
+\begin{example}[: XOR як модуль з таблицею]
+Модуль XOR має $a = 2$ входи і таблицю $T = $ \hex{6} $= 0110_2$, тобто $T[1] = T[2] = 1$. Подамо на нього колонки $x_0 = a = $ \hex{AA} і $x_1 = b = $ \hex{CC} задачі FA. Інверсії: $\neg x_0 = $ \hex{55}, $\neg x_1 = $ \hex{33}.
+\begin{center}\small
+\begin{tabular}{@{}cccll@{}}
+\toprule
+$q$ & $x_1 x_0$ & $T[q]$ & мінтерм & колонка\\
+\midrule
+0 & 00 & 0 & $\neg x_0 \wedge \neg x_1$ & \hex{11}, пропущено\\
+1 & 01 & 1 & $x_0 \wedge \neg x_1$ & \hex{AA} $\wedge$ \hex{33} $=$ \hex{22}\\
+2 & 10 & 1 & $\neg x_0 \wedge x_1$ & \hex{55} $\wedge$ \hex{CC} $=$ \hex{44}\\
+3 & 11 & 0 & $x_0 \wedge x_1$ & \hex{88}, пропущено\\
+\midrule
+\multicolumn{5}{@{}l}{$y = $ \hex{22} $\vee$ \hex{44} $=$ \hex{66} $= a \oplus b$: 4 операції AND і 2 OR на слово}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Чотири мінтерми разом покривають кожен рядок рівно один раз: \hex{11} $+$ \hex{22} $+$ \hex{44} $+$ \hex{88} $=$ \hex{FF}.
+\end{example}
+
+У матричній формі $E \in \{0,1\}^{2^a \times R}$ з $E[q, r] = 1$ тоді, коли входи модуля в рядку $r$ дорівнюють $q$, і $y_j = T_j^{\top} \odot E$, булевий добуток рядка таблиці на матрицю мінтермів. У кожній колонці $E$ рівно одна одиниця, бо в кожному рядку входи мають рівно одне значення. Матриця $E$ для прикладу з XOR показана на рис.~\ref{th:fig:emat}. У пам'яті $E$ цілком не зберігається: рядки, потрібні для поточного слова, код будує на льоту і одразу додає до результату.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \foreach \r in {0,...,7} \node[font=\scriptsize] at (\r*0.5,0.5) {\r};
+  \node[font=\scriptsize,anchor=east] at (-0.9,0.5) {$T[q]$};
+  \node[font=\scriptsize] at (-0.45,0.5) {$q$};
+  \node[font=\scriptsize,anchor=west] at (4.0,0.5) {рядок $r$};
+  \foreach \q/\t in {0/0,1/1,2/1,3/0} {
+    \node[font=\scriptsize] at (-0.45,-\q*0.5) {\q};
+    \node[font=\scriptsize,anchor=east] at (-0.9,-\q*0.5) {\t};
+    \foreach \r in {0,...,7} {
+      \pgfmathtruncatemacro{\e}{mod(\r,4)==\q ? 1 : 0}
+      \node[thb\e] at (\r*0.5,-\q*0.5) {\e};
+    }
+  }
+  \draw[accent!80!black,thick] (-1.6,-0.27) rectangle (3.77,-1.23);
+  \node[font=\scriptsize,anchor=west,accent!60!black] at (4.0,-0.75) {рядки з $T[q] = 1$};
+  \draw[thick] (-0.27,-1.85) -- (3.77,-1.85);
+  \node[font=\scriptsize,anchor=east] at (-0.4,-2.2) {$y$ (OR)};
+  \thbits{0}{-2.2}{0,1,1,0,0,1,1,0}
+  \node[font=\scriptsize,anchor=west] at (4.0,-2.2) {рядки $r = 0 \dots 7$ зліва направо};
+\end{tikzpicture}
+\caption{Матриця мінтермів $E$ для входів $a$, $b$ задачі FA. Тут $q = a + 2b$, тому одиниця в колонці $r$ стоїть у рядку $q = r \bmod 4$. Таблиця $T = (0, 1, 1, 0)$ вибирає два рядки, їхнє OR є $a \oplus b$. Тут рядки $r$ ідуть зліва направо, тому порядок бітів обернений відносно рис.~\ref{th:fig:andcol}.}
+\label{th:fig:emat}
+\end{figure}
+
+\textbf{Чому час не залежить від тіла.} Обчислення за таблицею бачить лише кількість бітів входу $a$ і саму таблицю. Тіло модуля, його рівень і ціна в цьому не беруть участі. FA рівня 1 і модуль з трьома входами рівня 5 рахуються тим самим кодом за однакову кількість кроків. Точніше, на одне слово одного виходу припадає $a$ операцій AND на кожну одиницю таблиці, тобто не більше $2^a \cdot a$. Для FA: обидві таблиці \hex{96} і \hex{E8} мають по 4 одиниці, отже $2 \cdot 4 \cdot 3 = 24$ операції AND на слово для обох виходів. Без таблиці FA треба було б пройти 7 вузлів тіла, а модуль рівня 5 вимагав би рекурсивного обходу всіх вкладених тіл.
+
+\textbf{Чому межа 6 входів.} Таблиця одного виходу зберігається в одному слові \texttt{u64} (параметр \texttt{table} ядра \texttt{ee\_kernel\_lut}). Слово має 64 біти, а таблиця модуля з $a$ входами має $2^a$ бітів, тому $2^a \le 64$ дає $a \le 6$ (константа \texttt{EE\_LUT\_MAX\_ARITY}). Крім того, верхня межа роботи $2^a \cdot a$ швидко росте (рис.~\ref{th:fig:lutcost}): при $a = 6$ це вже 384 операції AND на слово одного виходу, що може бути більше, ніж обхід невеликого тіла.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=14pt, width=10cm, height=5cm,
+  ymin=0, ymax=440, xtick={1,...,6},
+  xlabel={біти входу модуля $a$}, ylabel={AND на слово, межа},
+  label style={font=\small}, tick label style={font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  ymajorgrids, grid style={black!10}, enlarge x limits=0.12]
+  \addplot[fill=accent!60,draw=accent!80!black] coordinates {(1,2) (2,8) (3,24) (4,64) (5,160) (6,384)};
+\end{axis}
+\end{tikzpicture}
+\caption{Верхня межа $2^a \cdot a$ операцій AND для одного виходу модуля на одне слово колонки. Справжня кількість дорівнює $a$, помноженому на кількість одиниць у таблиці.}
+\label{th:fig:lutcost}
+\end{figure}
+
+\textbf{Тіло.} Модуль з $a > 6$ бітами входу обчислюється рекурсивно через нетлист тіла: колонки входів передаються вузлам тіла, ті викликають свої модулі. Вкладені модулі з $a \le 6$ знову рахуються за таблицею, тож рекурсія зупиняється на першому рівні, де входів не більше шести.
+
+\textbf{SIMD.} Ядра AND, NAND, NOT і LUT обробляють колонку інструкціями AVX2 по 4 слова, залишок звичайним циклом.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  q/.style={draw,diamond,aspect=2.2,inner sep=1pt,font=\scriptsize,align=center},
+  b/.style={thbox,font=\scriptsize,minimum height=7mm}]
+  \node[b] (start) at (0,0) {модуль $f$,\\колонки входів};
+  \node[q] (g) at (3.3,0) {$f = M_0$?};
+  \node[b,fill=accent!15] (and) at (3.3,-1.5) {ядро AND\\(\texttt{ee\_kernel\_and})};
+  \node[q] (l) at (6.9,0) {$a \le 6$?};
+  \node[b,fill=accent!15] (lut) at (6.9,-1.5) {таблиця, мінтерми\\(\texttt{ee\_kernel\_lut})};
+  \node[b,fill=black!6] (body) at (10.3,0) {рекурсія\\по тілу $B_f$};
+  \draw[->] (start) -- (g);
+  \draw[->] (g) -- node[left,font=\scriptsize] {так} (and);
+  \draw[->] (g) -- node[above,font=\scriptsize] {ні} (l);
+  \draw[->] (l) -- node[left,font=\scriptsize] {так} (lut);
+  \draw[->] (l) -- node[above,font=\scriptsize] {ні} (body);
+  \draw[->,dashed,black!50] (body.north) -- ++(0,0.6) -| node[pos=0.25,above,font=\scriptsize] {кожен вузол тіла проходить ту саму схему} (start.north);
+\end{tikzpicture}
+\caption{Як обчислюється один модуль (функція \texttt{ee\_eval\_module}). Вузли тіла знову проходять ту саму схему.}
+\label{th:fig:modflow}
+\end{figure}
+
+\subsection{Обчислення генома}\label{th:genome-eval}
+
+Для кожного вузла $i \in A$ у порядку номерів:
+\begin{enumerate}[label=\arabic*.]
+  \item для кожного входу $k < \mathrm{arity}(f_i)$ розв'язати зріз (розділ~\ref{th:genome}) і взяти колонки його бітів; якщо зріз має позначку, інвертувати колонку в буфер;
+  \item обчислити модуль $f_i$ і записати до 16 колонок виходу у відведене вузлу місце;
+  \item додати до ціни $\kappa(i)$.
+\end{enumerate}
+Після цього для кожного гена виходу $j$ рахуються помилки. Ген виходу є таким самим посиланням, як вхід вузла, і розв'язується з шириною 1. Тому в нього є власна позначка інверсії $\iota_j \in \{0, 1\}$: при $\iota_j = 1$ вихід задачі отримує інвертовану колонку вузла. Якщо $y_j$ колонка, на яку вказує ген виходу $j$, то
+\[
+  e_j = \popcount\big((y_j \oplus t_j \oplus \iota_j \mathbf{1}) \wedge \mu\big), \qquad
+  c = \sum_{j=1}^{m} (R - e_j), \qquad c_{\max} = mR.
+\]
+Інвертовану колонку окремо не будують: позначка виходу входить у той самий XOR, що порівнює з еталоном (функція \texttt{ee\_kernel\_errors}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  b/.style={thbox,font=\scriptsize,minimum height=8mm,text width=24mm}]
+  \node[b] (s1) at (0,0) {гени входів вузла $i$};
+  \node[b] (s2) at (3.0,0) {зріз: порт, біти, $\iota$};
+  \node[b] (s3) at (6.0,0) {колонки входів\\(інверсія в буфер)};
+  \node[b,fill=accent!15] (s4) at (9.0,0) {модуль $f_i$:\\AND, LUT або тіло};
+  \node[b] (s5) at (12.0,0) {колонки виходу,\\ціна $+\kappa(i)$};
+  \draw[->] (s1) -- (s2); \draw[->] (s2) -- (s3); \draw[->] (s3) -- (s4); \draw[->] (s4) -- (s5);
+  \draw[->,black!50] (s5.south) -- ++(0,-0.4) -| node[pos=0.25,below,font=\scriptsize] {наступний вузол з $A$} (s1.south);
+  \node[b,fill=black!6] (o1) at (0,-2.2) {після всіх вузлів:\\гени виходів $j$};
+  \node[b] (o2) at (3.0,-2.2) {зріз ширини 1,\\колонка $y_j$, $\iota_j$};
+  \node[b] (o3) at (6.0,-2.2) {$y_j \oplus t_j \oplus \iota_j\mathbf{1}$,\\маска $\mu$};
+  \node[b,fill=accent!15] (o4) at (9.0,-2.2) {$e_j = \popcount$};
+  \node[b] (o5) at (12.0,-2.2) {$c = \sum_j (R - e_j)$};
+  \draw[->] (o1) -- (o2); \draw[->] (o2) -- (o3); \draw[->] (o3) -- (o4); \draw[->] (o4) -- (o5);
+\end{tikzpicture}
+\caption{Порядок обчислення генома: верхній ряд виконується для кожного активного вузла, нижній один раз для кожного виходу.}
+\label{th:fig:evalflow}
+\end{figure}
+
+\begin{example}[: підрахунок помилок на FA]
+Нехай геном для FA має такі гени виходу: $s$ вказує на вузол $a \oplus b$ без позначки ($\iota_s = 0$), а $c_{out}$ вказує на вузол $\bar a \wedge \bar b$ з позначкою $\iota_{c} = 1$. Тоді схема видає $s = a \oplus b$ (забула $c_{in}$) і $c_{out} = \overline{\bar a \wedge \bar b} = a \vee b$ (замість більшості). Рядки:
+\begin{center}\small
+\begin{tabular}{@{}c|ccc|ccccc@{}}
+\toprule
+& \multicolumn{3}{c|}{вихід $s$, $\iota_s = 0$} & \multicolumn{5}{c}{вихід $c_{out}$, $\iota_c = 1$}\\
+$r$ & $y_s$ & $t_s$ & помилка & $y_c$ & $\iota_c$ & $y_c \oplus \iota_c$ & $t_c$ & помилка\\
+\midrule
+0 & 0 & 0 &   & 1 & 1 & 0 & 0 & \\
+1 & 1 & 1 &   & 0 & 1 & 1 & 0 & \textbf{так}\\
+2 & 1 & 1 &   & 0 & 1 & 1 & 0 & \textbf{так}\\
+3 & 0 & 0 &   & 0 & 1 & 1 & 1 & \\
+4 & 0 & 1 & \textbf{так} & 1 & 1 & 0 & 0 & \\
+5 & 1 & 0 & \textbf{так} & 0 & 1 & 1 & 1 & \\
+6 & 1 & 0 & \textbf{так} & 0 & 1 & 1 & 1 & \\
+7 & 0 & 1 & \textbf{так} & 0 & 1 & 1 & 1 & \\
+\midrule
+слово & \hex{66} & \hex{96} & \hex{F0}: $e_s = 4$ & \hex{11} & & \hex{EE} & \hex{E8} & \hex{06}: $e_c = 2$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Отже, $c = (8 - 4) + (8 - 2) = 10$ з $c_{\max} = 16$. Тут видно, навіщо маска. У 64-бітному слові $y_c = $ \hex{0000000000000011}, а $y_c \oplus t_c \oplus \mathbf{1} = $ \hex{FFFFFFFFFFFFFF06}: інверсія заповнила одиницями 56 неіснуючих рядків. Після $\wedge\,\mu$ з $\mu = $ \hex{FF} лишається \hex{06}, тобто 2 справжні помилки в рядках 1 і 2.
+\end{example}
+
+\subsection{Пристосованість і порядок}\label{th:fitness}
+
+Пристосованість є трійкою $F = (c, w, s)$: кількість правильних бітів, ціна активних вузлів і кількість активних вузлів. Порівняння лексикографічне:
+\[
+  F_1 \succ F_2 \iff c_1 > c_2 \ \lor\ (c_1 = c_2 \land w_1 < w_2) \ \lor\ (c_1 = c_2 \land w_1 = w_2 \land s_1 < s_2).
+\]
+Спершу порівнюється точність, ціна вирішує лише при однаковій точності, а кількість блоків лише при однаковій точності і ціні (функція \texttt{ee\_fitness\_better}). Табл.~\ref{th:tab:rank} показує, як упорядковуються чотири нащадки одного батька на задачі з $c_{\max} = 16$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}cccccl@{}}
+\toprule
+нащадок & $c$ & $d = c_{\max} - c$ & $w$ & $s$ & місце і причина\\
+\midrule
+A & 14 & 2 & 9 & 5 & 4: найменше правильних бітів, мала ціна не допомагає\\
+B & 15 & 1 & 12 & 6 & 3: $c$ як у C і D, але ціна більша\\
+C & 15 & 1 & 10 & 7 & 2: $c$ і $w$ як у D, але більше блоків\\
+D & 15 & 1 & 10 & 5 & \textbf{1}: найкращий за всіма трьома критеріями по черзі\\
+\bottomrule
+\end{tabular}
+\caption{Лексикографічний порядок: D $\succ$ C $\succ$ B $\succ$ A.}
+\label{th:tab:rank}
+\end{table}
+
+Перший критерій пов'язаний з відстанню Хеммінга $d$ між виходами схеми і таблицею: $c = c_{\max} - d$, тобто більше правильних бітів означає меншу відстань. Так рахують і в класичному CGP для схем (Miller et al., 2000; Vasicek \& Sekanina, 2014). Там пристосованість двофазна: до першого правильного розв'язку рахуються лише правильні біти, після нього мінімізується кількість вентилів серед правильних схем. Порядок $\succ$ у нас однаковий до розв'язку і після нього: за ним вибирається найкращий нащадок і найкраща особина $B$. Правило прийняття батьком з версії 12.2026 двофазне, як у літературі (параметр \texttt{EE\_FREE\_COST}, функція \texttt{ee\_fitness\_accept}):
+\[
+  \text{прийняти } F^{*} \iff c^{*} > c \ \lor\ \big(c^{*} = c \land (c < c_{\max} \lor F^{*} \succeq F)\big).
+\]
+До розв'язку нащадок з тією самою точністю приймається майже за будь-якої ціни, тож схема може вирости, перш ніж виправить нові біти. «Майже» означає стелю ціни $\bar w$ (поле \texttt{cost\_cap}): нащадок з $c^* = c < c_{\max}$ приймається, якщо $w^* \le w$ або $w^* \le \bar w$. Якщо для задачі вже знайдено правильну пласку схему ціни $w_{\mathrm{best}}$, то $\bar w = 2\,w_{\mathrm{best}}$ (\texttt{EE\_FREE\_COST\_CAP} $= 2$). Якщо ні, на етапі вентилів $\bar w = 0{,}75\,N$ від кількості вузлів генома (\texttt{EE\_FREE\_COST\_EMPTY} $= 0{,}75$), а на етапі модулів стелі немає. Етап вентилів у ланцюжку декомпозиції за виходами завжди бере $0{,}75\,N$: відома ціна задачі там не використовується. Стелю рахує функція \texttt{ee\_stage\_cap} у \texttt{main.c} з округленням до цілого. Після розв'язку $c = c_{\max}$ вже не може зрости, і прийняті кроки зберігають правильність і не збільшують ціну. Без цього правила до розв'язку приймалися лише нейтральні за $c$ кроки, що не збільшують $w$, і пошук не міг додати вузол, який ще нічого не виправляє. Годинник застою (розділ~\ref{th:kick}) до розв'язку скидає лише зростання $c$ або нова $B$, інакше блукання ціною вгору і вниз скидало б його щоразу. Третій критерій $s$ зменшує кількість блоків при однаковій ціні, наприклад замінює два вузли AND на один модуль тієї ж ціни.
+
+\begin{example}[: прийняття до розв'язку і після]
+Задача з $c_{\max} = 16$, стеля $\bar w = 20$ (уже відома правильна схема ціни 10). У кожному рядку найкращий з нащадків порівнюється з батьком.
+\begin{center}\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+фаза & батько $F$ & нащадок $F^*$ & рішення & чому\\
+\midrule
+до розв'язку & $(15, 10, 5)$ & $(16, 13, 8)$ & прийняти & $c$ зросло, ціна не важить\\
+до розв'язку & $(15, 10, 5)$ & $(15, 14, 8)$ & прийняти & $c$ те саме, $14 \le \bar w$\\
+до розв'язку & $(15, 10, 5)$ & $(15, 22, 9)$ & відхилити & $22 > \bar w$ і $22 > 10$\\
+до розв'язку & $(15, 10, 5)$ & $(14, 6, 3)$ & відхилити & $c$ впало\\
+\midrule
+після розв'язку & $(16, 10, 5)$ & $(16, 14, 8)$ & відхилити & ціна зросла\\
+після розв'язку & $(16, 10, 5)$ & $(16, 10, 5)$ & прийняти & рівні, нейтральний дрейф\\
+після розв'язку & $(16, 10, 5)$ & $(16, 9, 6)$ & прийняти & ціна менша, $s$ уже не важить\\
+\bottomrule
+\end{tabular}
+\end{center}
+Другий рядок показує різницю фаз: той самий крок $(15, 14, 8)$ відносно $(15, 10, 5)$ до розв'язку приймається, а аналогічний крок після розв'язку (п'ятий рядок) відхиляється.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  q/.style={draw,diamond,aspect=2.4,inner sep=1pt,font=\scriptsize,align=center},
+  yes/.style={thbox,font=\scriptsize,fill=accent!20},
+  no/.style={thbox,font=\scriptsize,fill=black!8}]
+  \node[q] (c1) at (0,0) {$c^* > c$?};
+  \node[yes] (y1) at (0,-1.5) {прийняти};
+  \node[q] (c2) at (3.4,0) {$c^* = c$?};
+  \node[no] (n2) at (3.4,-1.5) {відхилити};
+  \node[q] (c3) at (6.9,0) {$c < c_{\max}$?};
+  \node[q] (c4) at (6.9,-1.9) {$w^* \le w$ або\\$w^* \le \bar w$?};
+  \node[q] (c5) at (10.6,0) {$F^* \succeq F$?};
+  \node[yes] (y5) at (10.6,-1.5) {прийняти};
+  \node[no] (n5) at (12.6,0) {відхилити};
+  \node[yes] (y4) at (5.3,-3.3) {прийняти};
+  \node[no] (n4) at (8.5,-3.3) {відхилити};
+  \draw[->] (c1) -- node[left,font=\scriptsize] {так} (y1);
+  \draw[->] (c1) -- node[above,font=\scriptsize] {ні} (c2);
+  \draw[->] (c2) -- node[left,font=\scriptsize] {ні} (n2);
+  \draw[->] (c2) -- node[above,font=\scriptsize] {так} (c3);
+  \draw[->] (c3) -- node[left,font=\scriptsize] {так} (c4);
+  \draw[->] (c3) -- node[above,font=\scriptsize] {ні} (c5);
+  \draw[->] (c4) -| node[pos=0.3,above,font=\scriptsize] {так} (y4);
+  \draw[->] (c4) -| node[pos=0.3,above,font=\scriptsize] {ні} (n4);
+  \draw[->] (c5) -- node[left,font=\scriptsize] {так} (y5);
+  \draw[->] (c5) -- node[above,font=\scriptsize] {ні} (n5);
+  \node[font=\scriptsize,text=black!60] at (6.9,0.85) {до розв'язку};
+  \node[font=\scriptsize,text=black!60] at (10.6,0.85) {після розв'язку};
+\end{tikzpicture}
+\caption{Правило прийняття нащадка батьком. Порожня стеля ($\bar w = 0$ у коді) означає, що умова на ціну до розв'язку завжди виконана. Окремий механізм боргу (розділ~\ref{th:debt}) може прийняти й крок, який це правило відхиляє.}
+\label{th:fig:accept}
+\end{figure}

@@ -1,0 +1,868 @@
+% Theory part of the report: problem, representation, evolution, round, mining, SAT.
+% Included via \input{part_theory}. Labels have the prefix th:.
+
+% Styles for the figures in this file: bit cells.
+\tikzset{
+  thbit/.style={draw=black!40,minimum width=5mm,minimum height=5mm,inner sep=0pt,font=\footnotesize\ttfamily},
+  thb0/.style={thbit,fill=white},
+  thb1/.style={thbit,fill=accent!30},
+  thbg/.style={thbit,fill=black!7,text=black!45},
+  thgate/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  thinv/.style={-{Circle[open,length=5pt]}},
+  thbox/.style={draw,rounded corners=2pt,minimum height=8mm,font=\small,align=center,inner sep=3pt},
+}
+% \thbits{x}{y}{bit list}: a row of cells with a 5 mm step, the first list element on the left.
+\newcommand{\thbits}[3]{\edef\thlist{#3}\foreach \thv [count=\thi from 0] in \thlist {\node[thb\thv] at ({#1+\thi*0.5},#2) {\thv};}}
+
+\section{Problem and cost measure}\label{th:problem}
+
+\subsection{Synthesis from a truth table}\label{th:task}
+
+The problem is given by a multi-output Boolean function
+\[
+  f\colon \{0,1\}^b \to \{0,1\}^m, \qquad R = 2^b \text{ rows}.
+\]
+The input bits are grouped into ports (buses). The adder ADD4 has ports $a$ (4 bits), $b$ (4 bits) and $c_{in}$ (1 bit), so $b = 9$; the multiplier MUL4 has ports $a$ and $b$ of 4 bits each and an 8-bit output bus $p$; the divider DIV$n$ has inputs $a$, $b$ and outputs $q$, $r$ of $n$ bits each, and division by zero gives $q = 2^n - 1$, $r = a$, as in RISC-V. Row $r$ of the table encodes the values of all inputs: bit $i$ of the number $r$ is the value of input bit $i$. Ports follow one another in declaration order, and the first port occupies the low bits. Output $j$ in row $r$ is written $f_j(r)$.
+
+We look for a circuit that computes all $m$ outputs in all $R$ rows, and among such circuits, one with the lowest cost. The cost depends on the basis, so two measures are considered below.
+
+\begin{example}[: the full adder as a problem]
+The full adder FA has three one-bit input ports $a$, $b$, $c_{in}$ and two one-bit outputs $s$, $c_{out}$. So $b = 3$, $m = 2$, $R = 8$. Bit 0 of the row number gives $a$, bit 1 gives $b$, bit 2 gives $c_{in}$. For example, row $6 = 110_2$ means $a = 0$, $b = 1$, $c_{in} = 1$; the sum $0 + 1 + 1 = 2 = 10_2$, so $s = 0$, $c_{out} = 1$. The whole table is given in Table~\ref{th:tab:fa}; Sections~\ref{th:columns}--\ref{th:genome-eval} use it to show how the program evaluates a circuit.
+\end{example}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}c|ccc|cc@{}}
+\toprule
+row $r$ & $a$ (bit 0) & $b$ (bit 1) & $c_{in}$ (bit 2) & $s$ & $c_{out}$\\
+\midrule
+0 & 0 & 0 & 0 & 0 & 0\\
+1 & 1 & 0 & 0 & 1 & 0\\
+2 & 0 & 1 & 0 & 1 & 0\\
+3 & 1 & 1 & 0 & 0 & 1\\
+4 & 0 & 0 & 1 & 1 & 0\\
+5 & 1 & 0 & 1 & 0 & 1\\
+6 & 0 & 1 & 1 & 0 & 1\\
+7 & 1 & 1 & 1 & 1 & 1\\
+\bottomrule
+\end{tabular}
+\caption{Truth table of FA. The row number is the number formed by the input bits.}
+\label{th:tab:fa}
+\end{table}
+
+Larger problems work the same way. In ADD4 the row number has 9 bits (Fig.~\ref{th:fig:add4row}), so the table has $R = 512$ rows, and each row has 5 output bits: the 4-bit sum bus $s$ and the carry $c_{out}$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \foreach \lab [count=\i from 0] in {c_{in},b_3,b_2,b_1,b_0,a_3,a_2,a_1,a_0}
+    \node[font=\scriptsize] at (\i*0.9,0.55) {$\lab$};
+  \foreach \thv [count=\i from 0] in {1,0,0,1,1,0,1,0,1}
+    \node[thb\thv,minimum width=9mm] at (\i*0.9,0) {\thv};
+  \foreach \k [count=\i from 0] in {8,7,6,5,4,3,2,1,0}
+    \node[font=\tiny,text=black!55] at (\i*0.9,-0.45) {bit \k};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (0.5,-0.7) -- (4.0,-0.7) node[midway,below=4pt,font=\scriptsize] {$b = 0011_2 = 3$};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (4.1,-0.7) -- (7.6,-0.7) node[midway,below=4pt,font=\scriptsize] {$a = 0101_2 = 5$};
+  \node[font=\small,anchor=west] at (8.0,0.1) {$r = 256 + 3\cdot 16 + 5 = 309$};
+  \node[font=\small,anchor=west] at (8.0,-0.5) {$5 + 3 + 1 = 9$: $s = 1001_2$, $c_{out} = 0$};
+\end{tikzpicture}
+\caption{An ADD4 row number as 9 input bits: port $a$ in bits 0--3, port $b$ in bits 4--7, $c_{in}$ in bit 8.}
+\label{th:fig:add4row}
+\end{figure}
+
+\subsection{Two cost measures: NAND and AIG}\label{th:cost}
+
+Both measures are logical: only logic elements are counted. Wires, bus renaming (Section~\ref{th:cat}) and, in AIG, inverters are free. Physical quantities (routing area, wire delay, output fan-out and buffers) are not taken into account; that is a separate placement and routing problem.
+
+\textbf{NAND.} The circuit consists of two-input gates $\mathrm{NAND}(x, y) = \neg(x \wedge y)$. The cost $c_N(f)$ is the smallest number of gates. An inverter is also a gate: $\neg x = \mathrm{NAND}(x, x)$ costs 1.
+
+\textbf{AIG} (and-inverter graph). A node computes $x \wedge y$. Every edge, that is, a node input or a circuit output, may carry an inversion mark, and the mark costs nothing. The cost $c_A(f)$ is the smallest number of AND nodes. A marked edge is written $\bar{s}$, and a signal with polarity $\alpha \in \{0,1\}$ is written $s^{\alpha} = s \oplus \alpha$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  inp/.style={font=\small},
+  inv/.style={-{Circle[open,length=5pt]}}]
+  \begin{scope}
+    \node[inp] (a) at (0,0.9) {$a$};
+    \node[inp] (b) at (0,-0.9) {$b$};
+    \node[g] (n1) at (1.4,0) {$n_1$};
+    \node[g] (n2) at (2.8,0.9) {$n_2$};
+    \node[g] (n3) at (2.8,-0.9) {$n_3$};
+    \node[g] (y) at (4.2,0) {$y$};
+    \draw[->] (a) -- (n1); \draw[->] (b) -- (n1);
+    \draw[->] (a) -- (n2); \draw[->] (n1) -- (n2);
+    \draw[->] (b) -- (n3); \draw[->] (n1) -- (n3);
+    \draw[->] (n2) -- (y); \draw[->] (n3) -- (y);
+    \node[font=\small,align=center] at (2.1,-1.8) {NAND: 4 gates};
+  \end{scope}
+  \begin{scope}[xshift=7cm]
+    \node[inp] (a) at (0,0.9) {$a$};
+    \node[inp] (b) at (0,-0.9) {$b$};
+    \node[g] (g1) at (1.6,0.9) {$g_1$};
+    \node[g] (g2) at (1.6,-0.9) {$g_2$};
+    \node[g] (y) at (3.2,0) {$y$};
+    \draw[->] (a) -- (g1); \draw[->] (b) -- (g1);
+    \draw[inv] (a) -- (g2); \draw[inv] (b) -- (g2);
+    \draw[inv] (g1) -- (y); \draw[inv] (g2) -- (y);
+    \node[font=\small,align=center] at (1.6,-1.8) {AIG: 3 AND nodes};
+  \end{scope}
+\end{tikzpicture}
+\caption{XOR in two bases. A small circle at the end of an edge means inversion. In AIG $y = \overline{ab} \wedge \overline{\bar a \bar b}$. Inverted edges are drawn the same way in the panel.}
+\label{th:fig:xor}
+\end{figure}
+
+\textbf{Lemma 1} (NAND with free inverters equals AIG). Let $c_{N^{\circ}}(f)$ be the cost in the NAND basis where edges may also carry a free inversion. Then $c_{N^{\circ}}(f) = c_A(f)$.
+
+\emph{Proof.} Take an AIG and replace each node $v = x \wedge y$ with a node $v' = \mathrm{NAND}(x, y) = \neg v$, and on every edge leaving $v'$ flip the inversion mark. The consumer receives $\neg v' = v$, the same value. The number of nodes is unchanged, and the transformation is reversible. \hfill\rule{0.7ex}{0.7ex}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \begin{scope}
+    \node (x) at (0,0.5) {$x$};
+    \node (y) at (0,-0.5) {$y$};
+    \node[thbox,minimum width=12mm] (v) at (1.6,0) {AND};
+    \node (u1) at (3.6,0.5) {$u_1$};
+    \node (u2) at (3.6,-0.5) {$u_2$};
+    \draw[->] (x) -- (v); \draw[->] (y) -- (v);
+    \draw[->] (v) -- (u1); \draw[thinv] (v) -- (u2);
+    \node[font=\scriptsize] at (1.8,-1.1) {$u_1$ receives $v$, $u_2$ receives $\bar v$};
+  \end{scope}
+  \node[font=\large] at (4.7,0) {$\Leftrightarrow$};
+  \begin{scope}[xshift=6cm]
+    \node (x) at (0,0.5) {$x$};
+    \node (y) at (0,-0.5) {$y$};
+    \node[thbox,minimum width=12mm] (v) at (1.6,0) {NAND};
+    \node (u1) at (3.6,0.5) {$u_1$};
+    \node (u2) at (3.6,-0.5) {$u_2$};
+    \draw[->] (x) -- (v); \draw[->] (y) -- (v);
+    \draw[thinv] (v) -- (u1); \draw[->] (v) -- (u2);
+    \node[font=\scriptsize] at (1.8,-1.1) {output marks flipped};
+  \end{scope}
+\end{tikzpicture}
+\caption{The transformation from Lemma 1. The node stays the same; only the free marks on its outgoing edges change.}
+\label{th:fig:lemma1}
+\end{figure}
+
+This is exactly the transformation that library loading performs when a file is written in the other primitive (Section~\ref{th:store}).
+
+\textbf{Lemma 2.} $c_A(f) \le c_N(f) \le 2\,c_A(f) + b$.
+
+\emph{Proof.} Left inequality: by Lemma 1 a NAND circuit is an AIG with the same number of nodes, and an inverter $\mathrm{NAND}(x,x)$ becomes a node $x \wedge x = x$, which dissolves into an edge. Right inequality: convert a minimal AIG with $k$ nodes to NAND by Lemma 1. Each signal (input or node) may be needed in both polarities; in that case we put one inverter on it and feed it to all consumers that need the inversion. There are $b + k$ signals, so $c_N \le k + (b + k)$. \hfill\rule{0.7ex}{0.7ex}
+
+The difference between the measures shows up already on small circuits: XOR costs 4 NAND and 3 AND (Fig.~\ref{th:fig:xor}), the full adder 9 and 7, the 2×2 multiplier 13 and 8 (all these minima are proved by SAT, Section~\ref{th:sat}). Fig.~\ref{th:fig:nandaig} puts these numbers next to the upper bound of Lemma 2.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=9pt, width=11cm, height=5.2cm,
+  ymin=0, ymax=27, enlarge x limits=0.25,
+  xtick={1,2,3}, xticklabels={XOR ($b{=}2$), FA ($b{=}3$), MUL 2×2 ($b{=}4$)},
+  ylabel={gates}, ylabel style={font=\small}, tick label style={font=\small},
+  legend style={font=\small,at={(0.02,0.98)},anchor=north west,draw=black!30},
+  legend cell align=left,
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  ymajorgrids, grid style={black!10}]
+  \addplot[fill=accent!70,draw=accent!80!black] coordinates {(1,3) (2,7) (3,8)};
+  \addplot[fill=black!25,draw=black!60] coordinates {(1,4) (2,9) (3,13)};
+  \addplot[fill=white,draw=black!50,dashed] coordinates {(1,8) (2,17) (3,20)};
+  \legend{AIG $c_A$, NAND $c_N$, bound $2c_A + b$}
+\end{axis}
+\end{tikzpicture}
+\caption{Minimum costs of three small circuits in the two measures and the right-hand bound of Lemma 2. The NAND cost lies between $c_A$ and $2c_A + b$; in these examples it is closer to the lower bound.}
+\label{th:fig:nandaig}
+\end{figure}
+
+\subsection{Why we compare in AIG}\label{th:aig}
+
+\textbf{Industry standard.} ABC, the main open-source logic synthesis tool, stores and optimises a circuit as an AIG and measures the quality of technology-independent optimisation by the number of AND nodes and levels (Mishchenko et al., 2006). The EPFL benchmark suite is distributed, among other formats, in AIGER, and the initial size of each benchmark is given as the number of AND nodes and levels (Amarù et al., 2015); records on it are kept for LUT-6 mapping. The setting closest to ours is the IWLS 2022 contest: from the truth tables of 100 multi-output functions, build an AIG with the fewest two-input AND nodes. Yosys with the command \texttt{abc -g AND} maps a circuit to AND and NOT; our comparison script counts only AND. So, to compare our circuits with those of others, cost has to be counted in AIG.
+
+\textbf{NPN invariance.} Input inversion, input permutation and output inversion cost nothing in AIG, so $c_A(f)$ depends only on the NPN class of $f$. For multiple outputs, the inversions and the input permutation are shared by all outputs, and each output can be inverted separately. For functions of 4 variables there are $2^{16} = 65\,536$ functions, 3\,984 classes under permutation (P), 402 classes under permutation and input inversion (NP) and 222 NPN classes (Fig.~\ref{th:fig:npn}). In the NAND basis an inversion costs a gate, and the cost is invariant only under permutation. Therefore in AIG a single library module covers a whole class: AND, NOR and $a \wedge \bar b$ are the same node with different marks on the edges (Fig.~\ref{th:fig:onenode}). The module signature in the library accounts for permutations of ports of equal width and, in AIG, for inversions of one-bit input and output ports (Section~\ref{th:signature}). A reference cannot express a bus inversion, so this advantage is not yet used for bus ports.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \foreach \x/\name/\ia/\ib/\formula in {0/AND/->/->/{a \wedge b}, 4.2/NOR/thinv/thinv/{\bar a \wedge \bar b}, 8.4/ANDN/->/thinv/{a \wedge \bar b}} {
+    \begin{scope}[xshift=\x cm]
+      \node (a) at (0,0.5) {$a$};
+      \node (b) at (0,-0.5) {$b$};
+      \node[thgate] (g) at (1.5,0) {$\wedge$};
+      \node (y) at (2.7,0) {$y$};
+      \draw[\ia] (a) -- (g); \draw[\ib] (b) -- (g);
+      \draw[->] (g) -- (y);
+      \node[font=\small] at (1.3,-1.05) {\name: $y = \formula$};
+    \end{scope}
+  }
+\end{tikzpicture}
+\caption{Three different functions cost one node each in AIG: only the inversion marks on the input edges differ. In the NAND basis the same functions cost 2, 4 and 3 gates.}
+\label{th:fig:onenode}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=22pt, width=10cm, height=5cm,
+  ymode=log, log origin=infty, ymin=100, ymax=300000,
+  xtick={1,2,3,4}, xticklabels={all functions, P classes, NP classes, NPN classes},
+  tick label style={font=\small}, ylabel={count}, ylabel style={font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  point meta=explicit symbolic,
+  ymajorgrids, grid style={black!10}, enlarge x limits=0.18]
+  \addplot[fill=accent!60,draw=accent!80!black] coordinates {(1,65536)[65\,536] (2,3984)[3\,984] (3,402)[402] (4,222)[222]};
+\end{axis}
+\end{tikzpicture}
+\caption{Functions of 4 variables and their equivalence classes (log scale). A library module in AIG covers a whole NPN class, so only 222 forms need to be distinguished instead of 65\,536.}
+\label{th:fig:npn}
+\end{figure}
+
+\textbf{Mode in the code.} The constant \texttt{EE\_COST\_AIG} selects the primitive. At 1, module $M_0$ is AND with table \hex{8}, edges carry an inversion mark, and cost is counted in AND. At 0, the primitive is NAND with table \hex{7}, and there are no marks. The rest of the text describes the AIG mode and mentions the NAND differences where they exist.
+
+\section{Circuit representation}\label{th:repr}
+
+\subsection{Signal reference}\label{th:ref}
+
+A signal is given by a reference
+\[
+  \mathrm{Ref} = (\mathit{id},\ \mathit{port},\ \mathit{offset},\ \iota).
+\]
+If $\mathit{id} < n$, where $n$ is the number of problem input ports, the reference points to input port $\mathit{id}$. If $n \le \mathit{id} < n + N$, it points to node $\mathit{id} - n$. The value \hex{FFFF} means the constant 0. The field $\mathit{port}$ selects an output port of the source, $\mathit{offset}$ selects the first bit of the slice within that port, and $\iota \in \{0,1\}$ is the inversion mark. Two references \emph{match by signal} if they have the same $\mathit{id}$, $\mathit{port}$, $\mathit{offset}$; they are \emph{equal} if, in addition, their $\iota$ is the same.
+
+In the code this is the 5-byte structure \texttt{Ref}: \texttt{id} takes 16 bits, \texttt{port}, \texttt{offset} and \texttt{inverted} take 8 each. The $\mathit{id}$ address space is shown in Fig.~\ref{th:fig:idspace}: first come the problem input ports, then the genome nodes, and one special value is reserved for zero.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[thbit,minimum width=30mm,minimum height=7mm,fill=black!7,font=\small] (in) at (0,0) {inputs $0 \dots n{-}1$};
+  \node[thbit,minimum width=70mm,minimum height=7mm,fill=accent!20,font=\small,anchor=west] (nd) at (in.east) {nodes $n \dots n{+}N{-}1$ (node $\mathit{id} - n$)};
+  \node[font=\small,anchor=west] (gap) at ([xshift=3mm]nd.east) {$\cdots$};
+  \node[thbit,minimum width=17mm,minimum height=7mm,fill=white,font=\small,anchor=west] (z) at ([xshift=3mm]gap.east) {\hex{FFFF}};
+  \node[font=\scriptsize,below=1pt of z] {constant 0};
+  \node[font=\scriptsize,below=1pt of in,align=center] {problem\\ port $\mathit{id}$};
+  \node[font=\scriptsize,below=1pt of nd] {the output port is selected by the $\mathit{port}$ field};
+\end{tikzpicture}
+\caption{Where the $\mathit{id}$ field points. For FA $n = 3$: $\mathit{id} = 0, 1, 2$ mean $a$, $b$, $c_{in}$, and $\mathit{id} = 3$ is the first genome node.}
+\label{th:fig:idspace}
+\end{figure}
+
+\subsection{Genome}\label{th:genome}
+
+The genome has $N$ nodes and $m$ output genes. Node $i$ consists of a function gene $f_i$ and 16 input genes, each of which is a reference. The function gene selects a library module from the range $[\mathit{first}, \mathit{allowed})$. An output gene defines one output bit of the problem. For mutation, each reference is split into three parts: $\mathit{id}$, $\mathit{port}$, and $\mathit{offset}$ together with $\iota$ (Section~\ref{th:invert}). The total number of genes is
+\[
+  G = N\,(1 + 3 \cdot 16) + 3m = 49N + 3m,
+\]
+which for $N = 256$ and $m = 8$ is $12\,568$ genes. The layout of one node is shown in Fig.~\ref{th:fig:strip}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  gc/.style={draw,minimum height=7mm,font=\scriptsize,inner sep=1pt,anchor=west},
+  used/.style={gc,fill=accent!20},
+  spare/.style={gc,fill=black!6,text=black!50}]
+  \node[gc,fill=accent!45,minimum width=8mm] (f) at (0,0) {$f_i$};
+  \node[used,minimum width=8mm] (i0) at (f.east) {$\mathit{id}$};
+  \node[used,minimum width=9mm] (p0) at (i0.east) {$\mathit{port}$};
+  \node[used,minimum width=10mm] (o0) at (p0.east) {$\mathit{off},\iota$};
+  \node[used,minimum width=8mm] (i1) at ([xshift=1.5pt]o0.east) {$\mathit{id}$};
+  \node[used,minimum width=9mm] (p1) at (i1.east) {$\mathit{port}$};
+  \node[used,minimum width=10mm] (o1) at (p1.east) {$\mathit{off},\iota$};
+  \node[spare,minimum width=27mm] (i2) at ([xshift=1.5pt]o1.east) {input 2};
+  \node[spare,minimum width=12mm] (dots) at ([xshift=1.5pt]i2.east) {$\cdots$};
+  \node[spare,minimum width=27mm] (i15) at ([xshift=1.5pt]dots.east) {input 15};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (i0.north west) -- (o0.north east) node[midway,above=4pt,font=\scriptsize] {input 0: 3 genes};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (i1.north west) -- (o1.north east) node[midway,above=4pt,font=\scriptsize] {input 1};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (f.south west) -- (i15.south east) node[midway,below=4pt,font=\scriptsize] {node $i$: $1 + 3\cdot 16 = 49$ genes};
+  \node[font=\scriptsize,text=black!55,above=1pt of dots] {not read when $\mathrm{arity}=2$};
+\end{tikzpicture}
+\caption{Genes of one node. For the AND primitive, the function gene and the first two inputs are in use (green). The other 14 inputs are kept and become active when a mutation puts a module with more ports into $f_i$. An output gene has the same three parts as an input.}
+\label{th:fig:strip}
+\end{figure}
+
+\textbf{Acyclicity.} Node $i$ may refer only to $\mathit{id} < n + i$, that is, to inputs and to nodes with a lower number. Outputs may refer to any $\mathit{id} < n + N$. So the graph is always acyclic, and the node order in the genome is already topological.
+
+\textbf{Slice resolution.} Input $k$ of a module has width $w$. The gene $(\mathit{id}, p, o, \iota)$ is turned into a slice by the following rule. Let the source have ports of widths $v_0, \dots, v_{P-1}$ (a problem input has one port). We list, in order, the suitable ports $L_w = (p_0, p_1, \dots)$, those with $v \ge w$, and take $p^* = L_w[\,p \bmod |L_w|\,]$. Then
+\[
+  o^* = o \bmod (v_{p^*} - w + 1), \qquad \text{slice} = \text{bits } o^*, \dots, o^* + w - 1 \text{ of port } p^*,
+\]
+and the mark $\iota$ is kept only when $w = 1$. If no port has width at least $w$, the slice is the constant 0. The rule is defined for any gene value, so mutation never produces an invalid genotype and no repair is needed. Bus inversion is not supported: a marked bus would mean inverting every bit separately, and so far there has been no need for it. The lists $L_w$ for every module and every width are computed once when the library is loaded (structure \texttt{PortFit}, flag \texttt{EE\_PORT\_BUCKETS}).
+
+\begin{example}[: a slice from an ADD4 output]
+The source is an ADD4 node with output ports $s$ (width 4) and $c_{out}$ (width 1). The consumer has an input of width $w = 2$, and the gene holds $p = 3$, $o = 5$, $\iota = 1$.
+\begin{enumerate}[label=\arabic*.]
+  \item Suitable ports for $w = 2$: only $s$, so $L_2 = (s)$ and $p^* = L_2[3 \bmod 1] = s$.
+  \item Valid slice starts: $0, 1, 2$, since $4 - 2 + 1 = 3$. So $o^* = 5 \bmod 3 = 2$, slice $s[3{:}2]$.
+  \item The width is 2, so the mark $\iota$ is dropped.
+\end{enumerate}
+The same gene on an input of width 1 gives a different result: $L_1 = (s, c_{out})$, $p^* = L_1[3 \bmod 2] = c_{out}$, $o^* = 5 \bmod 1 = 0$, and the mark is kept: the input receives $\bar c_{out}$.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[font=\small,anchor=east] at (-0.4,0) {ADD4 outputs};
+  \foreach \lab/\f [count=\i from 0] in {s_0/thb0,s_1/thb0,s_2/thb1,s_3/thb1} {
+    \node[\f,minimum width=9mm] (s\i) at (\i*0.9,0) {$\lab$};
+  }
+  \node[thb0,minimum width=9mm] (co) at (4.4,0) {$c_{out}$};
+  \draw[decorate,decoration={brace,amplitude=4pt}] ([yshift=2pt]s0.north west) -- ([yshift=2pt]s3.north east) node[midway,above=4pt,font=\scriptsize] {port $s$, $v = 4$};
+  \node[font=\scriptsize,above=6pt of co] {port $c_{out}$, $v = 1$};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] ([yshift=-2pt]s2.south west) -- ([yshift=-2pt]s3.south east) node[midway,below=5pt,font=\scriptsize] (sl) {slice for $w=2$};
+  \node[font=\scriptsize,anchor=west] at (6.2,0.3) {gene $(\mathit{id}, p{=}3, o{=}5, \iota{=}1)$};
+  \node[font=\scriptsize,anchor=west] at (6.2,-0.2) {$w=2$: $s[3{:}2]$, no inversion};
+  \node[font=\scriptsize,anchor=west] at (6.2,-0.7) {$w=1$: $\bar c_{out}$};
+\end{tikzpicture}
+\caption{One reference gene yields different slices depending on the width of the consumer input.}
+\label{th:fig:slice}
+\end{figure}
+
+\textbf{Active nodes.} The set $A$ is the smallest set that contains the nodes referenced by the outputs and, together with each node, contains the nodes referenced by its first $\mathrm{arity}(f_i)$ input genes. The remaining input genes of a node do not affect the result but are kept: when the function changes to a module with more ports, these genes become active. Inactive nodes are kept as well and accumulate neutral changes. $A$ is computed in one pass from the last node to the first: first the nodes pointed to by the outputs are marked, then each marked node marks its sources. Since sources always have a lower number, one pass is enough.
+
+\textbf{Phenotype.} The active nodes in number order, with resolved slices, form a netlist: a list of nodes, each of which calls a library module and has resolved references to its inputs. The netlist is the form in which circuits are stored, flattened, mined, and turned into module bodies.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  cell/.style={draw,minimum height=15pt,font=\scriptsize,inner sep=2pt},
+  act/.style={cell,fill=accent!12},
+  off/.style={cell,fill=black!6,text=black!45},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  inv/.style={-{Circle[open,length=5pt]}}]
+  \node[act,anchor=west] (c2) at (0,0) {2: AND$(a, b)$};
+  \node[act,anchor=west] (c3) at ([xshift=2pt]c2.east) {3: AND$(\bar a, \bar b)$};
+  \node[off,anchor=west] (c4) at ([xshift=2pt]c3.east) {4: AND$(g_2, a)$};
+  \node[act,anchor=west] (c5) at ([xshift=2pt]c4.east) {5: AND$(\bar g_2, \bar g_3)$};
+  \node[cell,anchor=west] (o) at ([xshift=8pt]c5.east) {$y \leftarrow 5$};
+  \node[font=\small,anchor=east] at ([xshift=-4pt]c2.west) {genome};
+  \node[font=\scriptsize,text=black!55,anchor=north] at (c4.south) {inactive};
+  \begin{scope}[yshift=-2.2cm,xshift=1.5cm]
+    \node (a) at (0,0.6) {$a$};
+    \node (b) at (0,-0.6) {$b$};
+    \node[g] (g2) at (1.6,0.6) {$g_2$};
+    \node[g] (g3) at (1.6,-0.6) {$g_3$};
+    \node[g] (g5) at (3.2,0) {$g_5$};
+    \node (y) at (4.4,0) {$y$};
+    \draw[->] (a) -- (g2); \draw[->] (b) -- (g2);
+    \draw[inv] (a) -- (g3); \draw[inv] (b) -- (g3);
+    \draw[inv] (g2) -- (g5); \draw[inv] (g3) -- (g5);
+    \draw[->] (g5) -- (y);
+    \node[font=\small,anchor=west] at (5.0,0) {netlist: 3 nodes, cost 3};
+  \end{scope}
+  \draw[->,black!50] (c3.south) ++(0,-0.35) -- ++(0,-0.6);
+\end{tikzpicture}
+\caption{An XOR genome with $n = 2$ inputs and four nodes. Node 4 is not reachable from the output and is not part of the netlist.}
+\label{th:fig:genome}
+\end{figure}
+
+The pass that finds $A$ for the genome of Fig.~\ref{th:fig:genome} is shown in Table~\ref{th:tab:active}. Here the node $\mathit{id}$s are $2, \dots, 5$, because $\mathit{id} = 0, 1$ are taken by the inputs $a$ and $b$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}cllll@{}}
+\toprule
+step & node & marked? & sources & new marks\\
+\midrule
+0 & output $y$ & & 5 & 5\\
+1 & 5 & yes & 2, 3 & 2, 3\\
+2 & 4 & no & 2, $a$ & skipped\\
+3 & 3 & yes & $a$, $b$ & inputs, nothing\\
+4 & 2 & yes & $a$, $b$ & inputs, nothing\\
+\midrule
+\multicolumn{5}{@{}l}{result: $A = \{2, 3, 5\}$, cost $w = 3$, node 4 stays in the genome as spare material}\\
+\bottomrule
+\end{tabular}
+\caption{Finding the active nodes in one pass from the end of the genome.}
+\label{th:tab:active}
+\end{table}
+
+\subsection{Modules and the library}\label{th:library}
+
+\textbf{A module} $M$ has input ports of widths $u_1, \dots, u_p$, output ports of widths $v_1, \dots, v_q$ and a body $B_M$: a netlist whose nodes call modules with lower numbers. From the body we compute the truth table $T_M$ (one column per output bit), the level, the cost and the signature key. Module $M_0$ is a primitive without a body. Format limits: up to 16 input ports, up to 8 output ports, port width up to 16 bits, at most 16 input bits per module in total, up to 256 modules in the library (\texttt{EE\_MAX\_MODULES}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[draw,thick,minimum width=30mm,minimum height=24mm,align=center,font=\small] (m) at (0,0) {\textbf{FA}\\[2pt]\scriptsize body: 7 AND nodes\\\scriptsize level 1, cost 7};
+  \foreach \lab/\y in {a/0.75,b/0,c_{in}/-0.75} {
+    \draw[<-] ([yshift=\y cm]m.west) -- ++(-0.9,0) node[left,font=\small] {$\lab$};
+  }
+  \foreach \lab/\y in {s/0.4,c_{out}/-0.4} {
+    \draw[->] ([yshift=\y cm]m.east) -- ++(0.9,0) node[right,font=\small] {$\lab$};
+  }
+  \node[font=\scriptsize,anchor=west,align=left] at (3.3,0) {$u = (1, 1, 1)$\\$v = (1, 1)$};
+  \begin{scope}[xshift=6.3cm,yshift=1.0cm]
+    \node[font=\scriptsize,anchor=east] at (-0.15,0) {$T_s$};
+    \thbits{0}{0}{1,0,0,1,0,1,1,0}
+    \node[font=\scriptsize,anchor=west] at (3.85,0) {\hex{96}};
+    \node[font=\scriptsize,anchor=east] at (-0.15,-0.6) {$T_{c_{out}}$};
+    \thbits{0}{-0.6}{1,1,1,0,1,0,0,0}
+    \node[font=\scriptsize,anchor=west] at (3.85,-0.6) {\hex{E8}};
+    \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0}
+      \node[font=\tiny,text=black!55] at (\i*0.5,-1.05) {\q};
+    \node[font=\scriptsize] at (1.75,-1.45) {index $q$ (bit 0 on the right)};
+  \end{scope}
+\end{tikzpicture}
+\caption{The FA module. On the right is its table: one word per output bit. Bit $q$ of the word equals the output value when the module inputs form the number $q$. The values \hex{96} and \hex{E8} match the $s$ and $c_{out}$ columns of Table~\ref{th:tab:fa}.}
+\label{th:fig:famodule}
+\end{figure}
+
+\textbf{Level and cost.}
+\[
+  \mathrm{level}(M_0) = 0, \qquad \mathrm{level}(M) = 1 + \max_{v \in B_M} \mathrm{level}(f_v),
+\]
+\[
+  w(M_0) = 1, \qquad w(M) = \sum_{v \in B_M} \kappa(v), \qquad
+  \kappa(v) = \begin{cases} 0, & f_v = M_0 \text{ and both inputs are equal},\\ w(f_v) & \text{otherwise}. \end{cases}
+\]
+The node $x \wedge x$ equals $x$, so it costs 0; after folding (Section~\ref{th:flatten}) there are no such nodes in bodies, but in a genome they occur and act as a buffer. The node $x \wedge \bar x = 0$ costs 1 in a genome, and folding replaces it with a constant. The cost of a module is the number of AND nodes in its body after full flattening. Costs are computed in library order, each once.
+
+\textbf{What $w$ counts.} The cost of a circuit is the sum of $\kappa$ over the active nodes, that is, an upper estimate of the number of AND nodes after flattening. The estimate can be too high for three reasons:
+\begin{itemize}
+  \item a module costs its full price even if only some of its outputs are used: an FA from which only the carry is taken costs 7;
+  \item identical logic in two nodes is counted twice, because there is no structural hashing between nodes;
+  \item an AND node whose inputs become equal only after substitution into the body is folded during flattening.
+\end{itemize}
+For a flat circuit of AND nodes only, without $x \wedge \bar x$ nodes, the estimate is exact.
+
+\textbf{Comparison with modular CGP.} The closest known method is Embedded CGP, or modular CGP (Walker \& Miller, 2005, 2008). There the compress operator randomly captures a genome segment into a module during evolution, expand unpacks it back, and the module body then evolves through separate mutations (point mutation, adding and removing inputs and outputs). A module lives in the module list of the best individual, and it cannot contain other modules. Our modules differ in four places: the library exists outside the genome and is extended between rounds by mining repeated subcircuits (Section~\ref{th:mining}); the module body is fixed during search; modules nest to any depth (level); ports are up to 16 bits wide, and modules have a cost in AND nodes that the fitness sees. In ECGP the fitness counts only correct bits, and modules serve to speed up the search; in our case they also carry a cost, so replacing a module with a cheaper equivalent is an optimisation step.
+
+\textbf{Hierarchy.} The body of ADD$_{2k}$ consists of two ADD$_k$, so in the base library FA costs 7, ADD2 14, ADD4 28 AND, with bodies of 7, 2 and 2 nodes (Fig.~\ref{th:fig:hier}). Evolution at the module level sees ADD4 as a single node, although it costs 28.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  m/.style={draw,rounded corners=2pt,minimum width=18mm,minimum height=8mm,font=\small,align=center}]
+  \node[m] (and) at (0,0) {AND\\[-2pt]\scriptsize level 0, cost 1};
+  \node[m] (fa) at (3.3,0) {FA\\[-2pt]\scriptsize level 1, cost 7};
+  \node[m] (a2) at (6.6,0) {ADD2\\[-2pt]\scriptsize level 2, cost 14};
+  \node[m] (a4) at (9.9,0) {ADD4\\[-2pt]\scriptsize level 3, cost 28};
+  \draw[->] (and) -- node[above,font=\scriptsize] {7 nodes} (fa);
+  \draw[->] (fa) -- node[above,font=\scriptsize] {2 nodes} (a2);
+  \draw[->] (a2) -- node[above,font=\scriptsize] {2 nodes} (a4);
+\end{tikzpicture}
+\caption{The chain of modules in the base library. An arrow means ``the body consists of''.}
+\label{th:fig:hier}
+\end{figure}
+
+\subsection{Joining buses: CAT modules}\label{th:cat}
+
+\textbf{The problem.} A node input is given by a single reference $(\mathit{id}, \mathit{port}, \mathit{offset})$, so a port of width $w$ takes $w$ consecutive bits from \emph{one} port of one source. A bus made of bits from different nodes cannot be supplied. MUX4 is three MUX2, but the third MUX2 must receive the outputs of the first two on its data input $d[1{:}0]$, and no such reference exists. With adders this was not an obstacle: ADD4 feeds ADD2 the contiguous slices $a[1{:}0]$ and $a[3{:}2]$.
+
+\textbf{The solution.} Join modules $\mathrm{CAT}_w$ for $w \in \{1, 2, 4\}$ are added to the library: two input ports of width $w$, one output port of width $2w$, $\mathrm{CAT}_w(x, y) = \{y, x\}$. The body of $\mathrm{CAT}_w$ has no nodes at all: output bit $b$ is a reference to bit $b$ of input $x$ when $b < w$ and to bit $b - w$ of input $y$ otherwise. This gives, with no special rules:
+\begin{itemize}
+  \item the cost of $\mathrm{CAT}_w$ is 0, because the cost of a module is the sum of the costs of the body nodes;
+  \item the table is computed from the body in the usual way;
+  \item when flattening to gates, the $\mathrm{CAT}_w$ node disappears: each bit of its output maps to a source bit, so it is a renaming of wires.
+\end{itemize}
+MUX4 is then written as $\mathrm{MUX2}(\mathrm{CAT}_1(\mathrm{MUX2}(d[1{:}0], s_0), \mathrm{MUX2}(d[3{:}2], s_0)), s_1)$: 4 blocks, cost 9, and exactly 9 gates after flattening (Fig.~\ref{th:fig:mux4}). CAT modules are pinned, so pruning does not remove them, and they are not added again because they have the same key.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  \node[thbox,minimum width=15mm] (m1) at (0,0.9) {MUX2\\[-2pt]\scriptsize cost 3};
+  \node[thbox,minimum width=15mm] (m2) at (0,-0.9) {MUX2\\[-2pt]\scriptsize cost 3};
+  \node[thbox,minimum width=13mm,dashed] (cat) at (2.8,0) {CAT$_1$\\[-2pt]\scriptsize cost 0};
+  \node[thbox,minimum width=15mm] (m3) at (5.6,0) {MUX2\\[-2pt]\scriptsize cost 3};
+  \node (d10) at (-2.3,1.15) {$d[1{:}0]$};
+  \node (d32) at (-2.3,-0.65) {$d[3{:}2]$};
+  \node (s0) at (-2.3,0) {$s_0$};
+  \node (s1) at (4.2,-1.2) {$s_1$};
+  \node (y) at (7.3,0) {$y$};
+  \draw[->] (d10) -- (m1.west |- d10);
+  \draw[->] (d32) -- (m2.west |- d32);
+  \draw[->] (s0.east) -- ([yshift=1mm]m1.south west);
+  \draw[->] (s0.east) -- ([yshift=-1mm]m2.north west);
+  \draw[->] (m1.east) -- node[above,font=\scriptsize] {$x$} (cat.north west);
+  \draw[->] (m2.east) -- node[below,font=\scriptsize] {$y$} (cat.south west);
+  \draw[->] (cat) -- node[above,font=\scriptsize] {2 bits} (m3);
+  \draw[->] (s1) -| (m3.south);
+  \draw[->] (m3) -- (y);
+\end{tikzpicture}
+\caption{MUX4 from three MUX2. CAT$_1$ collects two one-bit signals from different nodes into a bus of width 2 that can be supplied by one reference. Total cost $3 + 3 + 0 + 3 = 9$.}
+\label{th:fig:mux4}
+\end{figure}
+
+\textbf{Other wire modules.} The same technique (a body without nodes, outputs referring to inputs or to the constant 0) yields a whole family of free operations. At startup the program writes them to the file \texttt{assets/library/wires.lib}, which is selected by default in the library chooser and can be turned off with one checkbox:
+\begin{center}\small
+\begin{tabular}{@{}lp{0.62\linewidth}@{}}
+\toprule
+module & what it does\\
+\midrule
+CAT1, CAT2, CAT4, CAT1\_3, CAT3\_1 & join two buses into one\\
+SHL$k$\_$w$, SHR$k$\_$w$ & shift a bus of width $w \in \{4, 8\}$ by a constant $k$, filling with zeros; $k \in \{1, 2\}$ for $w = 4$, $k \in \{1, 2, 4\}$ for $w = 8$\\
+REV$w$, SWAP$w$ & reverse a bus, swap halves\\
+BC2, BC4, BC8 & broadcast one bit to a bus\\
+NOT2, NOT4, NOT8 & invert all bits of a bus (AIG only, where inversion is free)\\
+MUXB4 & 4-bit bus multiplexer $y = s\,?\,b : a$; the only one of them that is not free, 12 AND\\
+\bottomrule
+\end{tabular}
+\end{center}
+Next to it, \texttt{gates.lib} with gates is generated (AIG only, since OR here is AND with inverted inputs and output). The reduction modules R\_AND$n$ and R\_OR$n$, $n = 2, 3, 4$, have $n$ one-bit inputs and one output, cost $n - 1$. The vertical AND$w$ and OR$w$, $w = 2, 4, 8$, compute two buses of width $w$ bitwise, cost $w$. MASK2 and MASK4 compute a bus AND one bit. The underscore in R\_OR distinguishes the reduction from the rotation ROR4. R\_AND2 is an ordinary module with one node in its body, so the ``blocks only'' stage (Section~\ref{th:blocks}) does not exclude it: the primitive is forbidden, but the R\_AND2 block is allowed. Excluding the primitive once made sense, because in the NAND measure the module stage would assemble a flat circuit of NAND gates alone and ignore the blocks; with a library where gates are blocks just like MUX2 or CAT, this restriction effectively goes away. So now \texttt{EE\_BLOCKS\_ONLY} = 0: the AND primitive is allowed at the module stage too, so that the search can, for example, mask a single bit without a whole block.
+
+Each such operation turns several coordinated mutations into one: a shifter layer becomes a MUXB4 node on the inputs $x$ and SHL$k$($x$). The price is a wider module choice when the function gene mutates; adaptive weights (Section~\ref{th:weights}) partly compensate for this.
+
+\section{Evaluation and fitness}\label{th:eval}
+
+\subsection{Bit columns}\label{th:columns}
+
+Each signal bit is stored as a column of $R$ bits in $W = \max(1, R/64)$ words. The column of input $x_i$ has a one in the rows where bit $i$ of the row number is 1. The reference columns $t_j$ are computed once from the problem function. If $R < 64$, the mask $\mu = 2^R - 1$ cuts off the extra bits of the last word; otherwise $\mu$ is all ones. One bitwise operation on columns evaluates a gate for 64 rows, an AVX2 instruction for 256.
+
+\textbf{What this means in practice.} The program stores the truth table ``sideways'': instead of $R$ rows of $b + m$ bits it keeps $b + m$ columns of $R$ bits. Row $r$ of the table becomes bit number $r$ in every column. For FA (Table~\ref{th:tab:fa}) these are five columns of 8 bits, and each fits in one \texttt{u64} word (Fig.~\ref{th:fig:columns}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}]
+  % FA table by rows, row 0 at the top
+  \foreach \r in {0,...,7} \node[font=\tiny,text=black!55] at (-0.55,-\r*0.5) {$r{=}\r$};
+  \foreach \lab [count=\c from 0] in {a,b,c_{in},s,c_{out}} \node[font=\scriptsize] at (\c*0.5,0.5) {$\lab$};
+  \foreach \c/\col in {0/{0,1,0,1,0,1,0,1},1/{0,0,1,1,0,0,1,1},2/{0,0,0,0,1,1,1,1},3/{0,1,1,0,1,0,0,1},4/{0,0,0,1,0,1,1,1}} {
+    \foreach \thv [count=\r from 0] in \col {\node[thb\thv] at (\c*0.5,-\r*0.5) {\thv};}
+  }
+  \draw[accent,thick,rounded corners=1pt] (-0.27,0.27) rectangle (0.27,-3.77);
+  \node[font=\scriptsize,align=center] at (1.0,-4.3) {table by rows};
+  \draw[->,thick,black!50] (2.6,-1.75) -- node[above,font=\scriptsize] {rotate} (3.9,-1.75);
+  % columns as words, bit 7 on the left
+  \begin{scope}[xshift=4.6cm]
+    \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0} \node[font=\tiny,text=black!55] at (\i*0.5,0.5) {\q};
+    \foreach \lab/\bits/\hx [count=\k from 0] in {a/{1,0,1,0,1,0,1,0}/AA, b/{1,1,0,0,1,1,0,0}/CC, c_{in}/{1,1,1,1,0,0,0,0}/F0, s/{1,0,0,1,0,1,1,0}/96, c_{out}/{1,1,1,0,1,0,0,0}/E8} {
+      \node[font=\scriptsize,anchor=east] at (-0.35,-\k*0.7) {$\lab$};
+      \thbits{0}{-\k*0.7}{\bits}
+      \node[font=\scriptsize,anchor=west] at (3.85,-\k*0.7) {\hex{\hx}};
+    }
+    \draw[accent,thick,rounded corners=1pt] (-0.27,0.27) rectangle (3.77,-0.27);
+    \node[font=\scriptsize] at (1.75,-3.55) {columns: bit $r$ is row $r$};
+  \end{scope}
+\end{tikzpicture}
+\caption{The FA table and the same data as columns. Column $a$ (outlined) is read from bottom to top: rows $7, \dots, 0$ give $10101010_2 = $ \hex{AA}. The input columns are the same for all problems with three inputs; the output columns $t_s = $ \hex{96} and $t_{c_{out}} = $ \hex{E8} are the reference.}
+\label{th:fig:columns}
+\end{figure}
+
+\textbf{Word and mask.} FA has only 8 rows, and a word has 64 bits. The code puts row $r$ in bit $r$, so the useful bits are 0--7, and bits 8--63 are always zero in the input columns. The mask $\mu = 2^8 - 1 = $ \hex{FF} is needed where ones appear in the high bits after inversion (example in Section~\ref{th:genome-eval}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[thbg,minimum width=56mm,font=\scriptsize] (hi) at (0,0) {bits 63 \dots 8: zeros, outside the mask $\mu$};
+  \thbits{3.05}{0}{1,0,1,0,1,0,1,0}
+  \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0} \node[font=\tiny,text=black!55] at (3.05+\i*0.5,-0.45) {\q};
+  \node[font=\scriptsize,anchor=west] at (7.0,0) {$x_0$ for $R = 8$: \hex{00000000000000AA}};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (2.8,0.35) -- (6.8,0.35) node[midway,above=4pt,font=\scriptsize] {$\mu = $ \hex{FF}};
+\end{tikzpicture}
+\caption{Input column $a$ of the FA problem as a single 64-bit word.}
+\label{th:fig:word}
+\end{figure}
+
+The pattern of input columns does not depend on the problem, only on the bit number $k$. Within one word, for $k < 6$ it repeats with a period of $2^{k+1}$ bits; for $k \ge 6$ each word consists entirely of zeros or of ones, and the words alternate in blocks of $2^{k-6}$ (function \texttt{ee\_pattern\_column}):
+\begin{center}\small
+\begin{tabular}{@{}cl@{\qquad}cl@{}}
+\toprule
+$k$ & word & $k$ & word\\
+\midrule
+0 & \hex{AAAAAAAAAAAAAAAA} & 3 & \hex{FF00FF00FF00FF00}\\
+1 & \hex{CCCCCCCCCCCCCCCC} & 4 & \hex{FFFF0000FFFF0000}\\
+2 & \hex{F0F0F0F0F0F0F0F0} & 5 & \hex{FFFFFFFF00000000}\\
+\midrule
+\multicolumn{4}{@{}l}{$k \ge 6$: word $u$ equals \hex{FFFFFFFFFFFFFFFF} if bit $k-6$ of the number $u$ is 1, otherwise 0}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{A gate for all rows at once.} To compute $a \wedge b$ in all 8 rows of FA, a single \texttt{and} instruction on two words is enough (Fig.~\ref{th:fig:andcol}). The result \hex{88} has ones in bits 3 and 7, exactly the rows where $a = b = 1$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \foreach \q [count=\i from 0] in {7,6,5,4,3,2,1,0} \node[font=\tiny,text=black!55] at (\i*0.5,0.5) {\q};
+  \node[font=\small,anchor=east] at (-0.4,0) {$a$};
+  \thbits{0}{0}{1,0,1,0,1,0,1,0}
+  \node[font=\small,anchor=west] at (3.9,0) {\hex{AA}};
+  \node[font=\small,anchor=east] at (-0.4,-0.6) {$b$};
+  \thbits{0}{-0.6}{1,1,0,0,1,1,0,0}
+  \node[font=\small,anchor=west] at (3.9,-0.6) {\hex{CC}};
+  \draw[thick] (-0.3,-0.95) -- (3.8,-0.95);
+  \node[font=\small,anchor=east] at (-0.4,-1.3) {$a \wedge b$};
+  \thbits{0}{-1.3}{1,0,0,0,1,0,0,0}
+  \node[font=\small,anchor=west] at (3.9,-1.3) {\hex{88}};
+  \node[font=\small,anchor=west,align=left] at (5.4,-0.6) {one \texttt{and} instruction for 64 rows;\\ AVX2 \texttt{vpand} for 256 rows};
+\end{tikzpicture}
+\caption{AND of two FA columns. Each pair of bits standing one above the other belongs to the same table row.}
+\label{th:fig:andcol}
+\end{figure}
+
+\textbf{Larger problems.} In ADD4 $R = 512$, so each column takes $W = 8$ words. The AVX2 kernel handles 4 words per instruction, so a gate over all 512 rows costs two \texttt{and} instructions (Fig.~\ref{th:fig:avx}). Memory is small too: the columns of all 9 ADD4 inputs take $9 \cdot 8 \cdot 8 = 576$ bytes.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \foreach \w in {0,...,7} {
+    \pgfmathtruncatemacro{\sh}{\w<4 ? 15 : 35}
+    \node[thbit,minimum width=13mm,minimum height=6mm,fill=accent!\sh,font=\scriptsize] at (\w*1.35,0) {word \w};
+    \pgfmathtruncatemacro{\lo}{64*\w}
+    \pgfmathtruncatemacro{\hi}{64*\w+63}
+    \node[font=\tiny,text=black!55] at (\w*1.35,-0.5) {rows \lo--\hi};
+  }
+  \draw[decorate,decoration={brace,amplitude=4pt}] (-0.65,0.4) -- (4.7,0.4) node[midway,above=4pt,font=\scriptsize] {AVX2 register no.~1};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (4.75,0.4) -- (10.1,0.4) node[midway,above=4pt,font=\scriptsize] {AVX2 register no.~2};
+\end{tikzpicture}
+\caption{An ADD4 column: 512 rows in 8 words, two AVX2 registers.}
+\label{th:fig:avx}
+\end{figure}
+
+\subsection{Module evaluation}\label{th:module-eval}
+
+\textbf{Primitive.} For inputs $a$, $b$ with marks $\iota_a$, $\iota_b$
+\[
+  y = (a \oplus \iota_a \mathbf{1}) \wedge (b \oplus \iota_b \mathbf{1}),
+\]
+where $\mathbf{1}$ is the all-ones column. Marked columns are first inverted into a separate buffer, then the AND kernel runs as usual. In NAND mode $y = \neg(a \wedge b)$ and there are no marks.
+
+\textbf{Table (LUT).} A module with $a \le 6$ input bits is evaluated from the table $T_j \in \{0,1\}^{2^a}$ for each output bit $j$ as a disjunction of minterms:
+\[
+  y_j = \bigvee_{q\colon T_j[q] = 1}\ \bigwedge_{k=0}^{a-1} \ell_k^{q_k}, \qquad \ell_k^1 = x_k,\quad \ell_k^0 = \neg x_k,
+\]
+where $q_k$ is bit $k$ of the number $q$. In plain terms: for each input combination $q$ on which the table gives 1, the program builds the column ``the module inputs currently equal $q$'' (a minterm) and combines these columns with OR. Combinations with $T_j[q] = 0$ are skipped (functions \texttt{ee\_kernel\_lut}, \texttt{ee\_lut\_word}).
+
+\begin{example}[: XOR as a table module]
+The XOR module has $a = 2$ inputs and the table $T = $ \hex{6} $= 0110_2$, that is, $T[1] = T[2] = 1$. Feed it the columns $x_0 = a = $ \hex{AA} and $x_1 = b = $ \hex{CC} of the FA problem. Inversions: $\neg x_0 = $ \hex{55}, $\neg x_1 = $ \hex{33}.
+\begin{center}\small
+\begin{tabular}{@{}cccll@{}}
+\toprule
+$q$ & $x_1 x_0$ & $T[q]$ & minterm & column\\
+\midrule
+0 & 00 & 0 & $\neg x_0 \wedge \neg x_1$ & \hex{11}, skipped\\
+1 & 01 & 1 & $x_0 \wedge \neg x_1$ & \hex{AA} $\wedge$ \hex{33} $=$ \hex{22}\\
+2 & 10 & 1 & $\neg x_0 \wedge x_1$ & \hex{55} $\wedge$ \hex{CC} $=$ \hex{44}\\
+3 & 11 & 0 & $x_0 \wedge x_1$ & \hex{88}, skipped\\
+\midrule
+\multicolumn{5}{@{}l}{$y = $ \hex{22} $\vee$ \hex{44} $=$ \hex{66} $= a \oplus b$: 4 AND operations and 2 OR per word}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Together the four minterms cover each row exactly once: \hex{11} $+$ \hex{22} $+$ \hex{44} $+$ \hex{88} $=$ \hex{FF}.
+\end{example}
+
+In matrix form, $E \in \{0,1\}^{2^a \times R}$ with $E[q, r] = 1$ when the module inputs in row $r$ equal $q$, and $y_j = T_j^{\top} \odot E$, the Boolean product of the table row and the minterm matrix. Every column of $E$ has exactly one one, because in each row the inputs have exactly one value. The matrix $E$ for the XOR example is shown in Fig.~\ref{th:fig:emat}. $E$ is never stored in full: the code builds the rows needed for the current word on the fly and adds them to the result immediately.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \foreach \r in {0,...,7} \node[font=\scriptsize] at (\r*0.5,0.5) {\r};
+  \node[font=\scriptsize,anchor=east] at (-0.9,0.5) {$T[q]$};
+  \node[font=\scriptsize] at (-0.45,0.5) {$q$};
+  \node[font=\scriptsize,anchor=west] at (4.0,0.5) {row $r$};
+  \foreach \q/\t in {0/0,1/1,2/1,3/0} {
+    \node[font=\scriptsize] at (-0.45,-\q*0.5) {\q};
+    \node[font=\scriptsize,anchor=east] at (-0.9,-\q*0.5) {\t};
+    \foreach \r in {0,...,7} {
+      \pgfmathtruncatemacro{\e}{mod(\r,4)==\q ? 1 : 0}
+      \node[thb\e] at (\r*0.5,-\q*0.5) {\e};
+    }
+  }
+  \draw[accent!80!black,thick] (-1.6,-0.27) rectangle (3.77,-1.23);
+  \node[font=\scriptsize,anchor=west,accent!60!black] at (4.0,-0.75) {rows with $T[q] = 1$};
+  \draw[thick] (-0.27,-1.85) -- (3.77,-1.85);
+  \node[font=\scriptsize,anchor=east] at (-0.4,-2.2) {$y$ (OR)};
+  \thbits{0}{-2.2}{0,1,1,0,0,1,1,0}
+  \node[font=\scriptsize,anchor=west] at (4.0,-2.2) {rows $r = 0 \dots 7$ from left to right};
+\end{tikzpicture}
+\caption{The minterm matrix $E$ for inputs $a$, $b$ of the FA problem. Here $q = a + 2b$, so the one in column $r$ is in row $q = r \bmod 4$. The table $T = (0, 1, 1, 0)$ selects two rows, and their OR is $a \oplus b$. Rows $r$ here run from left to right, so the bit order is reversed relative to Fig.~\ref{th:fig:andcol}.}
+\label{th:fig:emat}
+\end{figure}
+
+\textbf{Why the time does not depend on the body.} Table evaluation sees only the number of input bits $a$ and the table itself. The module body, its level and its cost play no part. FA of level 1 and a three-input module of level 5 are evaluated by the same code in the same number of steps. More precisely, one word of one output takes $a$ AND operations per one in the table, so at most $2^a \cdot a$. For FA: both tables \hex{96} and \hex{E8} have 4 ones each, so $2 \cdot 4 \cdot 3 = 24$ AND operations per word for both outputs. Without the table, FA would require walking the 7 body nodes, and a level-5 module would require a recursive walk through all nested bodies.
+
+\textbf{Why the limit is 6 inputs.} The table of one output is stored in a single \texttt{u64} word (parameter \texttt{table} of the kernel \texttt{ee\_kernel\_lut}). A word has 64 bits, and the table of a module with $a$ inputs has $2^a$ bits, so $2^a \le 64$ gives $a \le 6$ (constant \texttt{EE\_LUT\_MAX\_ARITY}). Besides, the upper bound of work $2^a \cdot a$ grows fast (Fig.~\ref{th:fig:lutcost}): at $a = 6$ it is already 384 AND operations per word of one output, which can exceed walking a small body.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=14pt, width=10cm, height=5cm,
+  ymin=0, ymax=440, xtick={1,...,6},
+  xlabel={module input bits $a$}, ylabel={AND per word, bound},
+  label style={font=\small}, tick label style={font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  ymajorgrids, grid style={black!10}, enlarge x limits=0.12]
+  \addplot[fill=accent!60,draw=accent!80!black] coordinates {(1,2) (2,8) (3,24) (4,64) (5,160) (6,384)};
+\end{axis}
+\end{tikzpicture}
+\caption{Upper bound $2^a \cdot a$ on AND operations for one module output per column word. The actual count is $a$ times the number of ones in the table.}
+\label{th:fig:lutcost}
+\end{figure}
+
+\textbf{Body.} A module with $a > 6$ input bits is evaluated recursively through the body netlist: the input columns are passed to the body nodes, which call their own modules. Nested modules with $a \le 6$ are again evaluated from the table, so the recursion stops at the first level where there are at most six inputs.
+
+\textbf{SIMD.} The AND, NAND, NOT and LUT kernels process a column with AVX2 instructions, 4 words at a time, and the remainder with a plain loop.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  q/.style={draw,diamond,aspect=2.2,inner sep=1pt,font=\scriptsize,align=center},
+  b/.style={thbox,font=\scriptsize,minimum height=7mm}]
+  \node[b] (start) at (0,0) {module $f$,\\input columns};
+  \node[q] (g) at (3.3,0) {$f = M_0$?};
+  \node[b,fill=accent!15] (and) at (3.3,-1.5) {AND kernel\\(\texttt{ee\_kernel\_and})};
+  \node[q] (l) at (6.9,0) {$a \le 6$?};
+  \node[b,fill=accent!15] (lut) at (6.9,-1.5) {table, minterms\\(\texttt{ee\_kernel\_lut})};
+  \node[b,fill=black!6] (body) at (10.3,0) {recursion\\over body $B_f$};
+  \draw[->] (start) -- (g);
+  \draw[->] (g) -- node[left,font=\scriptsize] {yes} (and);
+  \draw[->] (g) -- node[above,font=\scriptsize] {no} (l);
+  \draw[->] (l) -- node[left,font=\scriptsize] {yes} (lut);
+  \draw[->] (l) -- node[above,font=\scriptsize] {no} (body);
+  \draw[->,dashed,black!50] (body.north) -- ++(0,0.6) -| node[pos=0.25,above,font=\scriptsize] {each body node goes through the same scheme} (start.north);
+\end{tikzpicture}
+\caption{How a single module is evaluated (function \texttt{ee\_eval\_module}). Body nodes go through the same scheme again.}
+\label{th:fig:modflow}
+\end{figure}
+
+\subsection{Genome evaluation}\label{th:genome-eval}
+
+For each node $i \in A$ in number order:
+\begin{enumerate}[label=\arabic*.]
+  \item for each input $k < \mathrm{arity}(f_i)$, resolve the slice (Section~\ref{th:genome}) and take the columns of its bits; if the slice is marked, invert the column into a buffer;
+  \item evaluate module $f_i$ and write up to 16 output columns into the space allotted to the node;
+  \item add $\kappa(i)$ to the cost.
+\end{enumerate}
+After that, errors are counted for each output gene $j$. An output gene is the same kind of reference as a node input and is resolved with width 1. So it has its own inversion mark $\iota_j \in \{0, 1\}$: when $\iota_j = 1$, the problem output receives the inverted node column. If $y_j$ is the column that output gene $j$ points to, then
+\[
+  e_j = \popcount\big((y_j \oplus t_j \oplus \iota_j \mathbf{1}) \wedge \mu\big), \qquad
+  c = \sum_{j=1}^{m} (R - e_j), \qquad c_{\max} = mR.
+\]
+The inverted column is not built separately: the output mark enters the same XOR that compares against the reference (function \texttt{ee\_kernel\_errors}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  b/.style={thbox,font=\scriptsize,minimum height=8mm,text width=24mm}]
+  \node[b] (s1) at (0,0) {input genes of node $i$};
+  \node[b] (s2) at (3.0,0) {slice: port, bits, $\iota$};
+  \node[b] (s3) at (6.0,0) {input columns\\(inversion into buffer)};
+  \node[b,fill=accent!15] (s4) at (9.0,0) {module $f_i$:\\AND, LUT or body};
+  \node[b] (s5) at (12.0,0) {output columns,\\cost $+\kappa(i)$};
+  \draw[->] (s1) -- (s2); \draw[->] (s2) -- (s3); \draw[->] (s3) -- (s4); \draw[->] (s4) -- (s5);
+  \draw[->,black!50] (s5.south) -- ++(0,-0.4) -| node[pos=0.25,below,font=\scriptsize] {next node from $A$} (s1.south);
+  \node[b,fill=black!6] (o1) at (0,-2.2) {after all nodes:\\output genes $j$};
+  \node[b] (o2) at (3.0,-2.2) {slice of width 1,\\column $y_j$, $\iota_j$};
+  \node[b] (o3) at (6.0,-2.2) {$y_j \oplus t_j \oplus \iota_j\mathbf{1}$,\\mask $\mu$};
+  \node[b,fill=accent!15] (o4) at (9.0,-2.2) {$e_j = \popcount$};
+  \node[b] (o5) at (12.0,-2.2) {$c = \sum_j (R - e_j)$};
+  \draw[->] (o1) -- (o2); \draw[->] (o2) -- (o3); \draw[->] (o3) -- (o4); \draw[->] (o4) -- (o5);
+\end{tikzpicture}
+\caption{Order of genome evaluation: the top row runs for each active node, the bottom row once for each output.}
+\label{th:fig:evalflow}
+\end{figure}
+
+\begin{example}[: counting errors on FA]
+Let a genome for FA have these output genes: $s$ points to the node $a \oplus b$ without a mark ($\iota_s = 0$), and $c_{out}$ points to the node $\bar a \wedge \bar b$ with a mark $\iota_{c} = 1$. Then the circuit produces $s = a \oplus b$ (it forgot $c_{in}$) and $c_{out} = \overline{\bar a \wedge \bar b} = a \vee b$ (instead of majority). The rows:
+\begin{center}\small
+\begin{tabular}{@{}c|ccc|ccccc@{}}
+\toprule
+& \multicolumn{3}{c|}{output $s$, $\iota_s = 0$} & \multicolumn{5}{c}{output $c_{out}$, $\iota_c = 1$}\\
+$r$ & $y_s$ & $t_s$ & error & $y_c$ & $\iota_c$ & $y_c \oplus \iota_c$ & $t_c$ & error\\
+\midrule
+0 & 0 & 0 &   & 1 & 1 & 0 & 0 & \\
+1 & 1 & 1 &   & 0 & 1 & 1 & 0 & \textbf{yes}\\
+2 & 1 & 1 &   & 0 & 1 & 1 & 0 & \textbf{yes}\\
+3 & 0 & 0 &   & 0 & 1 & 1 & 1 & \\
+4 & 0 & 1 & \textbf{yes} & 1 & 1 & 0 & 0 & \\
+5 & 1 & 0 & \textbf{yes} & 0 & 1 & 1 & 1 & \\
+6 & 1 & 0 & \textbf{yes} & 0 & 1 & 1 & 1 & \\
+7 & 0 & 1 & \textbf{yes} & 0 & 1 & 1 & 1 & \\
+\midrule
+word & \hex{66} & \hex{96} & \hex{F0}: $e_s = 4$ & \hex{11} & & \hex{EE} & \hex{E8} & \hex{06}: $e_c = 2$\\
+\bottomrule
+\end{tabular}
+\end{center}
+So $c = (8 - 4) + (8 - 2) = 10$ out of $c_{\max} = 16$. This shows why the mask is needed. In a 64-bit word $y_c = $ \hex{0000000000000011}, and $y_c \oplus t_c \oplus \mathbf{1} = $ \hex{FFFFFFFFFFFFFF06}: the inversion filled 56 nonexistent rows with ones. After $\wedge\,\mu$ with $\mu = $ \hex{FF}, \hex{06} remains, that is, 2 real errors in rows 1 and 2.
+\end{example}
+
+\subsection{Fitness and ordering}\label{th:fitness}
+
+Fitness is a triple $F = (c, w, s)$: the number of correct bits, the cost of the active nodes and the number of active nodes. The comparison is lexicographic:
+\[
+  F_1 \succ F_2 \iff c_1 > c_2 \ \lor\ (c_1 = c_2 \land w_1 < w_2) \ \lor\ (c_1 = c_2 \land w_1 = w_2 \land s_1 < s_2).
+\]
+Accuracy is compared first, cost decides only when accuracy is equal, and the number of blocks only when both accuracy and cost are equal (function \texttt{ee\_fitness\_better}). Table~\ref{th:tab:rank} shows how four offspring of one parent are ordered on a problem with $c_{\max} = 16$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}cccccl@{}}
+\toprule
+offspring & $c$ & $d = c_{\max} - c$ & $w$ & $s$ & place and reason\\
+\midrule
+A & 14 & 2 & 9 & 5 & 4: fewest correct bits, low cost does not help\\
+B & 15 & 1 & 12 & 6 & 3: $c$ as in C and D, but higher cost\\
+C & 15 & 1 & 10 & 7 & 2: $c$ and $w$ as in D, but more blocks\\
+D & 15 & 1 & 10 & 5 & \textbf{1}: best on all three criteria in turn\\
+\bottomrule
+\end{tabular}
+\caption{Lexicographic order: D $\succ$ C $\succ$ B $\succ$ A.}
+\label{th:tab:rank}
+\end{table}
+
+The first criterion is tied to the Hamming distance $d$ between the circuit outputs and the table: $c = c_{\max} - d$, so more correct bits means a smaller distance. Classical CGP for circuits counts the same way (Miller et al., 2000; Vasicek \& Sekanina, 2014). There the fitness has two phases: until the first correct solution only correct bits are counted, and after it the number of gates among correct circuits is minimised. Our order $\succ$ is the same before and after a solution: it is used to select the best offspring and the best individual $B$. The rule for acceptance by the parent has been two-phase since version 12.2026, as in the literature (parameter \texttt{EE\_FREE\_COST}, function \texttt{ee\_fitness\_accept}):
+\[
+  \text{accept } F^{*} \iff c^{*} > c \ \lor\ \big(c^{*} = c \land (c < c_{\max} \lor F^{*} \succeq F)\big).
+\]
+Before a solution, an offspring with the same accuracy is accepted at almost any cost, so the circuit can grow before it fixes new bits. ``Almost'' means a cost ceiling $\bar w$ (field \texttt{cost\_cap}): an offspring with $c^* = c < c_{\max}$ is accepted if $w^* \le w$ or $w^* \le \bar w$. If a correct flat circuit of cost $w_{\mathrm{best}}$ is already known for the problem, then $\bar w = 2\,w_{\mathrm{best}}$ (\texttt{EE\_FREE\_COST\_CAP} $= 2$). If not, at the gate stage $\bar w = 0{,}75\,N$ of the number of genome nodes (\texttt{EE\_FREE\_COST\_EMPTY} $= 0{,}75$), and at the module stage there is no ceiling. The gate stage in the per-output decomposition chain always uses $0{,}75\,N$: the known cost of the problem is not used there. The ceiling is computed by the function \texttt{ee\_stage\_cap} in \texttt{main.c}, rounded to an integer. After a solution, $c = c_{\max}$ can no longer grow, and accepted steps preserve correctness and do not increase cost. Without this rule, before a solution only steps neutral in $c$ that did not increase $w$ were accepted, and the search could not add a node that does not yet fix anything. Before a solution, the stagnation clock (Section~\ref{th:kick}) is reset only by growth of $c$ or a new $B$; otherwise the cost wandering up and down would reset it every time. The third criterion $s$ reduces the number of blocks at equal cost, for example by replacing two AND nodes with one module of the same cost.
+
+\begin{example}[: acceptance before and after a solution]
+A problem with $c_{\max} = 16$, ceiling $\bar w = 20$ (a correct circuit of cost 10 is already known). In each row the best offspring is compared with the parent.
+\begin{center}\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+phase & parent $F$ & offspring $F^*$ & decision & why\\
+\midrule
+before solution & $(15, 10, 5)$ & $(16, 13, 8)$ & accept & $c$ grew, cost does not matter\\
+before solution & $(15, 10, 5)$ & $(15, 14, 8)$ & accept & same $c$, $14 \le \bar w$\\
+before solution & $(15, 10, 5)$ & $(15, 22, 9)$ & reject & $22 > \bar w$ and $22 > 10$\\
+before solution & $(15, 10, 5)$ & $(14, 6, 3)$ & reject & $c$ dropped\\
+\midrule
+after solution & $(16, 10, 5)$ & $(16, 14, 8)$ & reject & cost grew\\
+after solution & $(16, 10, 5)$ & $(16, 10, 5)$ & accept & equal, neutral drift\\
+after solution & $(16, 10, 5)$ & $(16, 9, 6)$ & accept & lower cost, $s$ no longer matters\\
+\bottomrule
+\end{tabular}
+\end{center}
+The second row shows the difference between the phases: the step $(15, 14, 8)$ relative to $(15, 10, 5)$ is accepted before a solution, while a similar step after a solution (fifth row) is rejected.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  q/.style={draw,diamond,aspect=2.4,inner sep=1pt,font=\scriptsize,align=center},
+  yes/.style={thbox,font=\scriptsize,fill=accent!20},
+  no/.style={thbox,font=\scriptsize,fill=black!8}]
+  \node[q] (c1) at (0,0) {$c^* > c$?};
+  \node[yes] (y1) at (0,-1.5) {accept};
+  \node[q] (c2) at (3.4,0) {$c^* = c$?};
+  \node[no] (n2) at (3.4,-1.5) {reject};
+  \node[q] (c3) at (6.9,0) {$c < c_{\max}$?};
+  \node[q] (c4) at (6.9,-1.9) {$w^* \le w$ or\\$w^* \le \bar w$?};
+  \node[q] (c5) at (10.6,0) {$F^* \succeq F$?};
+  \node[yes] (y5) at (10.6,-1.5) {accept};
+  \node[no] (n5) at (12.6,0) {reject};
+  \node[yes] (y4) at (5.3,-3.3) {accept};
+  \node[no] (n4) at (8.5,-3.3) {reject};
+  \draw[->] (c1) -- node[left,font=\scriptsize] {yes} (y1);
+  \draw[->] (c1) -- node[above,font=\scriptsize] {no} (c2);
+  \draw[->] (c2) -- node[left,font=\scriptsize] {no} (n2);
+  \draw[->] (c2) -- node[above,font=\scriptsize] {yes} (c3);
+  \draw[->] (c3) -- node[left,font=\scriptsize] {yes} (c4);
+  \draw[->] (c3) -- node[above,font=\scriptsize] {no} (c5);
+  \draw[->] (c4) -| node[pos=0.3,above,font=\scriptsize] {yes} (y4);
+  \draw[->] (c4) -| node[pos=0.3,above,font=\scriptsize] {no} (n4);
+  \draw[->] (c5) -- node[left,font=\scriptsize] {yes} (y5);
+  \draw[->] (c5) -- node[above,font=\scriptsize] {no} (n5);
+  \node[font=\scriptsize,text=black!60] at (6.9,0.85) {before solution};
+  \node[font=\scriptsize,text=black!60] at (10.6,0.85) {after solution};
+\end{tikzpicture}
+\caption{The rule for acceptance of an offspring by the parent. An empty ceiling ($\bar w = 0$ in the code) means the cost condition before a solution is always satisfied. A separate debt mechanism (Section~\ref{th:debt}) can accept a step that this rule rejects.}
+\label{th:fig:accept}
+\end{figure}

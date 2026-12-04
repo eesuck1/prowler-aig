@@ -51,3 +51,16 @@ results/mul4/
 results/shannon/
 results/diag/
 results/templates/
+
+# queue runs and machine-specific queue files (verified circuits go to results/iwls2022)
+RUN_QUEUE.md
+results/pc*/
+results/swap_queue.ps1
+tools/iwls/lists/pc*.txt
+
+# LaTeX build files of the report
+report/**/*.aux
+report/**/*.log
+report/**/*.toc
+report/**/*.out
+report/en/parts/

@@ -1,0 +1,63 @@
+% prowler-aig: evolution of logic circuits with a module library. Theory and results. December 2026.
+% Build: run lualatex report.tex twice in this folder.
+\input{preamble}
+\begin{document}
+
+{\LARGE\bfseries Evolution of Logic Circuits with a Module Library}\par
+\vspace{2pt}
+{\large\color{black!70} prowler-aig: theory and results}\par
+\vspace{2pt}
+{\small\color{black!60}ZeroKnots, December 2026. Code: \url{https://github.com/eesuck1/prowler-aig}}
+
+\vspace{6pt}
+\begin{note}
+\textbf{Summary.} prowler-aig searches for circuits with the fewest AND nodes (AIG) for a given truth table. A CGP evolution ($1+4$ strategy, 32 parallel runs on 16 threads) builds the circuit from library modules. After every round the circuit is flattened to gates and optimised, exact SAT synthesis rewrites small parts of it, and subcircuits that repeat across solutions become new modules. Main results:
+\begin{itemize}
+  \item on the 35 IWLS 2022 contest tasks where a circuit was found, ours is smaller than the best contest submission on eight tasks (ex21: 60 against 70, ex20: 52 against 56, ex53: 36 against 40), equal on 22 and larger on five; the sum of AND nodes over these tasks is 1214 against 1234 for the sum of contest records; every circuit was checked with \texttt{cec} in ABC;
+  \item on arithmetic in AIG: MUL3 31 against 37 in our ABC run, DIV3 29 against 31, ISQRT8 33 against 36, MUL4 from scratch 73 against 83 (Miyasaka et al., MLCAD 2025, report 69);
+  \item on small tasks evolution, ABC and SAT agree on proven minima (FA 7, MUL2 8, DIV2 11, MUX4 9, CMP2 9);
+  \item the SAT tool proves minima up to 10--15 nodes.
+\end{itemize}
+Part~I describes the method, Part~II the results.
+\end{note}
+
+\tableofcontents
+
+\clearpage
+\part*{Part I. Theory}
+\addcontentsline{toc}{part}{Part I. Theory}
+\input{theory_1}
+\input{theory_2}
+\input{theory_3}
+\input{theory_4}
+\input{theory_5}
+
+\clearpage
+\part*{Part II. Results and analysis}
+\addcontentsline{toc}{part}{Part II. Results and analysis}
+\input{part_results}
+
+\section*{References}
+\addcontentsline{toc}{section}{References}
+
+{\small
+\begin{itemize}
+  \item J. F. Miller, P. Thomson. \emph{Cartesian Genetic Programming}. EuroGP 2000.
+  \item J. A. Walker, J. F. Miller. \emph{The Automatic Acquisition, Evolution and Reuse of Modules in Cartesian Genetic Programming}. IEEE Trans. Evol. Comput., 2008.
+  \item B. W. Goldman, W. F. Punch. \emph{Reducing Wasted Evaluations in Cartesian Genetic Programming}. EuroGP 2013.
+  \item H. R. Lourenço, O. C. Martin, T. Stützle. \emph{Iterated Local Search}. Handbook of Metaheuristics, 2003.
+  \item P. Shaw. \emph{Using Constraint Programming and Local Search Methods to Solve Vehicle Routing Problems} (large neighborhood search). CP 1998.
+  \item N. Mladenović, P. Hansen. \emph{Variable Neighborhood Search}. Computers \& Operations Research, 1997.
+  \item A. Mishchenko, S. Chatterjee, R. Brayton. \emph{DAG-Aware AIG Rewriting: A Fresh Look at Combinational Logic Synthesis}. DAC 2006.
+  \item A. Kojevnikov, A. S. Kulikov, G. Yaroslavtsev. \emph{Finding Efficient Circuits Using SAT-Solvers}. SAT 2009.
+  \item W. Haaswijk, M. Soeken, A. Mishchenko, G. De Micheli. \emph{SAT-Based Exact Synthesis: Encodings, Topology Families, and Parallelism}. IEEE Trans. CAD, 2020.
+  \item Y. Miyasaka, W. Lau Neto, E. Testa et al. \emph{ML-Inspired Logic Synthesis: Improving Multiplier Circuits}. MLCAD 2025.
+  \item K. Ellis et al. \emph{DreamCoder: Bootstrapping Inductive Program Synthesis with Wake-Sleep Library Learning}. PLDI 2021.
+  \item M. Bowers, T. X. Olausson, L. Wong et al. \emph{Top-Down Synthesis for Library Learning} (Stitch). POPL 2023.
+  \item D. Cao, R. Kunkel, C. Nandi et al. \emph{babble: Learning Better Abstractions with E-Graphs and Anti-Unification}. POPL 2023.
+  \item G. D. Plotkin. \emph{A Note on Inductive Generalization}. Machine Intelligence 5, 1970.
+  \item S. Harding, J. F. Miller, W. Banzhaf. \emph{Developments in Cartesian Genetic Programming: Self-Modifying CGP}. Genetic Programming and Evolvable Machines, 2010.
+\end{itemize}
+}
+
+\end{document}

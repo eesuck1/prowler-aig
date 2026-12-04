@@ -1,0 +1,1053 @@
+\section{Variation and selection}\label{th:variation}
+
+\subsection{The $(1+4)$ strategy}\label{th:es}
+
+The population consists of a parent and $\lambda = 4$ offspring. This is the standard CGP scheme (Miller, 2011); the literature more precisely calls it $(1+\lambda)$-CGP, because it takes only selection from evolution strategies, without step-size self-adaptation (Kalkreuth, 2021, sec.~5). Each run has one parent. In one generation the parent makes four modified copies of itself, evaluates them on the whole truth table, and either stays the parent or gives way to the best copy. Fig.~\ref{th:fig-generation} shows this generation; the code is the loop over \texttt{EE\_LAMBDA} in the function \texttt{ee\_evolver\_run} (\texttt{ee\_evolve.h}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  >={Stealth[length=2mm]},
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=8mm},
+  par/.style={box, fill=accent!15, draw=accent!80!black, text width=15mm},
+  kid/.style={box, fill=boxbg, text width=33mm},
+  fval/.style={box, minimum width=9mm, minimum height=6mm, inner sep=2pt},
+  dec/.style={draw, diamond, aspect=2, align=center, inner sep=0pt, fill=white, font=\footnotesize}
+]
+\node[par] (P) at (0,0) {parent\\$F_{\text{par}}$};
+\node[kid] (c0) at (3.4, 2.1)  {\textbf{0}: copy\\+ directed step};
+\node[kid] (c1) at (3.4, 0.7)  {\textbf{1}: copy\\+ $k$ mutations};
+\node[kid] (c2) at (3.4, -0.7) {\textbf{2}: copy\\+ directed step};
+\node[kid] (c3) at (3.4, -2.1) {\textbf{3}: copy\\+ $k$ mutations};
+\foreach \i in {0,1,2,3}
+{
+  \draw[->] (P.east) -- (c\i.west);
+  \node[fval] (f\i) at (6.2, {2.1 - 1.4*\i}) {$F_\i$};
+  \draw[->] (c\i.east) -- node[above, font=\scriptsize] {evaluate} (f\i.west);
+}
+\node[box, text width=17mm] (B) at (8.2,0) {best\\$F^{*}$};
+\foreach \i in {0,1,2,3} \draw[->] (f\i.east) -- (B.west);
+\node[dec] (D) at (11.0,0) {$F^{*} \succeq F_{\text{par}}$?};
+\draw[->] (B) -- (D);
+\node[par, text width=24mm] (N) at (14.3, 1.1) {offspring becomes\\the parent};
+\node[box, text width=24mm] (O) at (14.3, -1.1) {parent\\stays};
+\draw[->] (D.north) |- node[pos=0.75, above, font=\scriptsize] {yes} (N.west);
+\draw[->] (D.south) |- node[pos=0.75, below, font=\scriptsize] {no} (O.west);
+\draw[->, accent!80!black] (N.north) |- (7,3.3) -| node[pos=0.25, above, font=\scriptsize] {next generation} (P.north);
+\end{tikzpicture}
+\caption{One $(1+4)$ generation in the default mode. In the gate stage, offspring 0 and 2 receive a directed step: directed mutation before the solution, resubstitution after it. If the operator finds no step, and also in the module stage, such an offspring receives one active mutation. Offspring 1 and 3 receive $k$ mutations from the step schedule; after the solution $k$ equals 0 and they receive one random mutation. The shares are given in Table~\ref{th:tab-mix}.}
+\label{th:fig-generation}
+\end{figure}
+
+A generation:
+\begin{enumerate}[label=\arabic*.]
+  \item Each offspring $q = 0, \dots, 3$ is a copy of the parent with one change applied. In the gate stage, even-numbered offspring receive a directed step (sections~\ref{th:directed} and~\ref{th:resub}), or one active mutation if there is none (section~\ref{th:single}). Odd-numbered offspring receive one active mutation plus $k - 1$ more, where $k$ comes from the step schedule (section~\ref{th:step}). Details are in Table~\ref{th:tab-mix}.
+  \item The offspring are evaluated; the best is the one that no other offspring beats, and on a tie the later one.
+  \item If the best offspring is no worse than the parent ($F_{\text{off}} \succeq F_{\text{par}}$), it becomes the parent. Ties are accepted too: this is neutral drift, which lets the genome change without changing fitness and move between circuits of equal quality. Turner and Miller (2015) showed that in CGP drift of inactive genes noticeably improves search on Boolean problems, and this benefit adds to the benefit of drift in active genes.
+  \item The module selection statistics are updated (section~\ref{th:weights}).
+\end{enumerate}
+This scheme never accepts a worse offspring, so it is hill climbing with neutral steps. On Boolean problems, Kaufmann and Kalkreuth obtained with tuned simulated annealing a lower median number of evaluations to a correct circuit than with $(1+4)$ on all benchmarks except the two smallest and 8-bit parity (Kalkreuth, 2021, sec.~5.5). Sections~\ref{th:kick} and~\ref{th:debt} describe two ways of taking steps backwards.
+
+\begin{example}[: one generation in numbers]
+The problem has 2 outputs and 8 rows, that is $c_{\max} = 16$ bits. We write fitness as a pair (correct bits, cost in AND); more correct bits is better, and on a tie the lower cost is better.
+\begin{center}
+\begin{tabular}{@{}llcl@{}}
+\toprule
+who & what was done to it & $F$ & comment\\
+\midrule
+parent & & (14, 5) & \\
+offspring 0 & directed mutation & (14, 5) & equal to the parent\\
+offspring 1 & $k = 1$ mutation & (14, 6) & same bits, more expensive\\
+offspring 2 & directed mutation & (16, 4) & \textbf{best}\\
+offspring 3 & $k = 1$ mutation & (13, 5) & broke one bit\\
+\bottomrule
+\end{tabular}
+\end{center}
+The best offspring, 2, is better than the parent, so it becomes the parent. Without offspring 2 the best would be offspring 0 with $F = (14, 5)$. It equals the parent and would be accepted as well: this is a neutral step. Offspring 3 cannot become the parent under any conditions while no debt is open (section~\ref{th:debt}). Before the solution a free cost also applies (section~\ref{th:fitness}): an offspring with the same number of correct bits is accepted even when it is more expensive, as long as the cost does not exceed the ceiling. So offspring 1 would be accepted if it were the best of the four. Here it loses to offspring 0, because the best is chosen by the usual order, where lower cost is better.
+\end{example}
+
+\textbf{Which mutations the offspring receive.} The order in the code (\texttt{ee\_evolver\_run}) is as follows. First the directed steps are prepared for the whole generation. Then each of the four offspring mutates. The mode is set by the switches \texttt{EE\_DIRECTED\_ALL} and \texttt{EE\_RESUB\_ALL}; by default both equal 2 (the 50/50 mode).
+\begin{itemize}
+  \item \emph{Gate stage, circuit still incorrect.} Offspring 0 and 2 receive a directed mutation (section~\ref{th:directed}); each of them chooses its own node and input independently. Offspring 1 and 3 receive $k$ mutations, where $k = \mathrm{round}(0{,}25 \cdot \text{share of incorrect bits} \cdot |A|)$, $|A|$ is the number of active nodes, but at least one (section~\ref{th:step}).
+  \item \emph{Gate stage, circuit correct.} Offspring 0 and 2 receive resubstitution (section~\ref{th:resub}), each for its own random node. There are no incorrect bits, so $k$ rounds to 0, and offspring 1 and 3 receive one random active mutation.
+  \item \emph{Module stage.} There is neither directed mutation nor resubstitution: both operators work only with gates of width 1. Even offspring receive one mutation, odd offspring $k$.
+\end{itemize}
+If the directed operator finds no step for offspring 0 or 2, that offspring receives one ordinary active mutation, and the other even offspring keeps its step. This happens when all rows for the chosen input are don't-cares, or when no replacement in resubstitution reduces the cost. Therefore the shares of directed steps in Table~\ref{th:tab-mix} are upper bounds.
+
+Switch values:
+\begin{itemize}
+  \item \emph{2} (default): directed step in offspring 0 and 2, as described above.
+  \item \emph{1}: directed step in all four offspring in every generation; the $k$-step remains only in an odd offspring whose choice failed.
+  \item \emph{0}: the old mode. With probability \texttt{EE\_DIRECTED\_RATE} $= 0{,}5$ (before the solution) or \texttt{EE\_RESUB\_RATE} $= 0{,}5$ (after the solution), one step is chosen for the whole generation and goes to one offspring, whose number is chosen uniformly from 0--3. The other offspring mutate as usual: even ones one mutation, odd ones $k$. The offspring with the directed step receives no extra mutations, even if its number is odd. If the operator finds no step, all four mutate as usual.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Distribution of mutations among offspring in the 50/50 mode (\texttt{EE\_DIRECTED\_ALL} $=$ \texttt{EE\_RESUB\_ALL} $= 2$). The shares of directed steps are upper bounds: when the choice fails, offspring 0 or 2 receives one active mutation. In parentheses are the shares of the old mode (both switches $= 0$): offspring $q$ receives the directed step with probability $0{,}5 \cdot \tfrac14 = 12{,}5\,\%$, so the even offspring give $\tfrac24 \cdot (1 - \tfrac18) = 43{,}75\,\%$ single mutations, and the odd ones the same share of $k$-steps.}
+\label{th:tab-mix}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+mutation kind & \multicolumn{2}{c}{gate stage} & module stage\\
+\cmidrule(lr){2-3}
+ & before solution & after solution & \\
+\midrule
+one active mutation & 0 (43.75\,\%) & 50\,\% (87.5\,\%) & 50\,\%\\
+$k$ scheduled mutations (offspring 1, 3) & 50\,\% (43.75\,\%) & 0, since $k=0$ & 50\,\%\\
+directed mutation (offspring 0, 2) & 50\,\% (12.5\,\%) & 0 & 0\\
+resubstitution (offspring 0, 2) & 0 & 50\,\% (12.5\,\%) & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+In the module stage after the solution $k$ also equals 0, and all four offspring receive one mutation. Close to the solution $k$ already equals 1 (section~\ref{th:step}), so the row ``$k$ mutations'' then in practice means the same single mutation.
+
+\begin{note}
+\textbf{Why 50/50.} The modes were compared on DIV3. With \texttt{EE\_SALT} $= 7$ the old mode (switches $= 0$) gave 30 AND. The ``all directed'' mode (switches $= 1$) turned out worse: 31 AND, 7 of 32 runs were still incorrect at the end of the round, and their broken circuits compressed to 6--24 AND. The 50/50 mode reached 29 AND already in round~1. With \texttt{EE\_SALT} $= 11$ the old mode gave 31 AND in round~1 and 29 in round~2, and the 50/50 mode gave 29 already in round~1. So 50/50 became the default mode. This is one run per pair of mode and seed, so the advantage is measured only as reaching the same cost faster.
+\end{note}
+
+\subsection{One active mutation}\label{th:single}
+
+A gene is chosen uniformly from all $G$ genes and changed. If the change touched the active part (the function gene of an active node, a used input of an active node, or an output gene), the mutation is complete. Otherwise the choice is repeated, and the inactive changes already made stay in the genome. This is the \emph{Single} method from Goldman and Punch (2013): it has no mutation rate parameter and spends no evaluations on offspring whose active part matches the parent's. The retained inactive changes give the drift of inactive genes that Turner and Miller (2015) found useful. The active part of the offspring always differs, but the circuit function may match the parent's, for example when an input switches to an equal signal; such an offspring gives a neutral step. If the share of genes whose change touches the active part equals $\rho$, the mutation makes $1/\rho$ attempts on average (geometric distribution).
+
+A change of the $\mathit{id}$ part picks another value from $[0, n + i)$, a change of the $\mathit{port}$ part picks another port of the source if it has more than one. The $\mathit{offset}$ part is described in section~\ref{th:invert}.
+
+\textbf{What exactly a mutation changes in the two stages.} Fig.~\ref{th:fig-genes} shows the genes of one node and one output.
+\begin{itemize}
+  \item \emph{Gate stage.} Every node is a two-input AND, and the function gene does not mutate at all. The mutation picks one of the four node genes (address or inversion flag of input 0 or input 1) or one of the two output genes. So every mutation is a rewiring: a node input or a circuit output takes another signal, or the same signal with the other polarity. Node functions do not change; only the connections change.
+  \item \emph{Module stage.} Here the function gene can mutate too. It picks a module from the library by adaptive weights (section~\ref{th:weights}): the AND primitive or one of the modules already found, for example a full adder. This is how library modules get into the circuit: a function gene mutation puts a module in place of a node, and the inputs of the new module are filled by the rules of section~\ref{th:inherit}. An input mutation in this stage changes the address, the source port (if the source module has several outputs), or the bus slice.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  g/.style={draw, minimum height=7mm, minimum width=11mm, align=center, inner sep=1.5pt},
+  on/.style={g, fill=accent!25},
+  off/.style={g, fill=black!8, text=black!55}
+]
+\node[off] (f) at (0,0) {function};
+\node[on, right=0pt of f] (i0) {input 0\\$\mathit{id}$};
+\node[off, right=0pt of i0] (p0) {input 0\\$\mathit{port}$};
+\node[on, right=0pt of p0] (o0) {input 0\\$\mathit{offset}$, $\neg$};
+\node[on, right=0pt of o0] (i1) {input 1\\$\mathit{id}$};
+\node[off, right=0pt of i1] (p1) {input 1\\$\mathit{port}$};
+\node[on, right=0pt of p1] (o1) {input 1\\$\mathit{offset}$, $\neg$};
+\node[off, right=0pt of o1] (rest) {inputs\\2--15};
+\node[on, right=6mm of rest] (yi) {output\\$\mathit{id}$};
+\node[off, right=0pt of yi] (yp) {output\\$\mathit{port}$};
+\node[on, right=0pt of yp] (yo) {output\\$\mathit{offset}$, $\neg$};
+\draw[decorate, decoration={brace, amplitude=4pt, mirror}] (f.south west) -- node[below=4pt] {node genes: 1 + 3 $\cdot$ 16} (rest.south east);
+\draw[decorate, decoration={brace, amplitude=4pt, mirror}] (yi.south west) -- node[below=4pt] {output genes: 3} (yo.south east);
+\end{tikzpicture}
+\caption{Genes of a node and an output. Green marks the genes that the gate stage mutates: 4 per node and 2 per output. Grey genes do not change in this stage; in the module stage the function, the port and the inputs up to the module arity also mutate.}
+\label{th:fig-genes}
+\end{figure}
+
+\begin{example}[: one active mutation in the gate stage]
+The genome has nodes $n_0, \dots, n_5$, of which only $n_1$, $n_3$, $n_4$ are active. The mutation picks a gene at random.
+\begin{enumerate}[label=\arabic*.]
+  \item Input 0 of node $n_2$ is chosen, and its address changes from $a$ to $n_0$. Node $n_2$ is inactive, so the change stays in the genome and the choice is repeated.
+  \item The inversion flag of output $y_0$ is chosen; $y_0$ was $n_4$ and becomes $\neg n_4$. An output is always active, so the mutation is complete.
+\end{enumerate}
+The offspring differs from the parent in two genes, but the evaluation sees only the second change. The first change is drift of inactive genes: it may become useful later if $n_2$ ever becomes active.
+\end{example}
+
+\subsection{Directed mutation by the required value}\label{th:directed}
+
+The mechanism is implemented in \texttt{ee\_evolve.h} (\texttt{EE\_DIRECTED}, \texttt{EE\_DIRECTED\_RATE}). The current defaults are \texttt{EE\_DIRECTED} $= 1$ and \texttt{EE\_DIRECTED\_ALL} $= 2$: before the solution, offspring 0 and 2 of every generation receive a directed mutation (section~\ref{th:es}), including in the fan-out copies before the solution (section~\ref{th:fanout}). The probability $p_{\mathrm{dir}}$ (\texttt{EE\_DIRECTED\_RATE} $= 0{,}5$) applies only in the old mode \texttt{EE\_DIRECTED\_ALL} $= 0$. Counters per stage: how many times it was applied, how many times the offspring was accepted, and how many times it gave more correct bits. The table below was obtained with $p_{\mathrm{dir}} = 0{,}25$. The two passes with a forced constant on the input go through the same incremental cone evaluation as ordinary offspring, in the buffers of offspring 0 and 1 before their mutation. Rows with $e_0 \ne e_1$ are compared with bit counters over all outputs whose column changed. One such choice costs 0.4--0.9 of an ordinary generation (1.6--11~µs). Verified: $\rho$ matches enumeration of all rows, the chosen candidate has the highest score, the incremental fitness equals the full evaluation, and the address of the new source is less than $g$.
+
+\textbf{Measurements} (gate stage, 256 nodes, random start, identical seeds, Fisher's test for the share solved, Mann\,--\,Whitney for generations to solution, unsolved runs at the end of the ranking):
+\begin{center}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+problem, budget & seeds & $p_{\mathrm{dir}}=0$ & $p_{\mathrm{dir}}=0{,}25$ & $p$ (Fisher) & $p$ (generations)\\
+\midrule
+FA, 30\,000 & 200 & 200 & 200 & 1 & 0.0015\\
+MUL2, 60\,000 & 200 & 200 & 200 & 1 & $3\cdot10^{-28}$\\
+MUL3, 300\,000 & 200 & 68 & 134 & $5\cdot10^{-11}$ & $7\cdot10^{-14}$\\
+DIV3, 300\,000 & 300 & 23 & 13 & 0.12 & 0.08\\
+ISQRT8, $10^6$ & 120 & 3 & 22 & $7\cdot10^{-5}$ & $4\cdot10^{-5}$\\
+ex60 output 2, $10^6$ & 16 & 0 & 0 & 1 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+Median generations to solution: FA 2334 and 1573, MUL2 4562 and 1508, MUL3 209\,451 and 158\,839. On MUL3, $p_{\mathrm{dir}} = 0{,}1$ and $0{,}5$ gave 129 and 152 solutions out of 200. On ISQRT8, $p_{\mathrm{dir}} = 0{,}1$ and $0{,}5$ gave 20 and 28 solutions out of 120. On output 2 of ex60 (its support has 10 inputs, that is 1024 rows) no run solved the problem, but the mean number of correct bits at the end is worse with the mutation: 979.7 against 999.3 out of 1024 (Mann\,--\,Whitney $p = 2\cdot10^{-5}$). On DIV3 the trend is also worse, though not significant. So after these measurements the mutation was first switched off (\texttt{EE\_DIRECTED} $= 0$): it helps a lot on multiplication and small problems, and it hurts on ex60. A likely reason: greedy steps by $\rho$ quickly assemble a small circuit with a large share of correct rows, and the search gets stuck. Later it was switched on again with $p_{\mathrm{dir}} = 0{,}5$ for the fan-out: there it repairs the destroyed copies of the most accurate run, and greedy descent from many different points no longer collapses the search to one circuit. Later still the share was raised to two offspring out of four in every generation (the 50/50 mode, section~\ref{th:es}). There is no separate measurement on ex60 with these settings.
+
+\textbf{Idea.} A circuit is not differentiable, but it has a discrete analogue of the gradient: for each signal one can compute which value it should have in each row for the outputs to become correct. In genetic programming this is called semantic backpropagation (Pawlak, Wieloch, Krawiec, 2015), and for circuits in CGP the same technique is used by the SOMO operator (Hodan, Mrazek, Vasicek, 2020). Directed mutation replaces the random choice of a new node input with the choice of the existing signal that best matches the required value.
+
+\textbf{Step by step.} What the code (\texttt{ee\_directed\_pick}) does for one offspring:
+\begin{enumerate}[label=\arabic*.]
+  \item Pick a node $g$ among the active nodes that lie in the input cone of at least one output with errors, and one of its two inputs $k$ (\texttt{ee\_directed\_node}).
+  \item Temporarily disconnect input $k$ and feed it the constant 0. Compute the outputs of the whole circuit on all rows. Then do the same with the constant 1 (\texttt{ee\_directed\_force}). Only the cone from $g$ to the outputs is recomputed.
+  \item For each row compare the number of wrong outputs $e_0$ (with zero) and $e_1$ (with one). If $e_0 < e_1$, the input needs 0 in this row; if $e_1 < e_0$, it needs 1; if they are equal, the row is a don't-care (\texttt{ee\_directed\_need}).
+  \item Go through all problem inputs and all active nodes with an address less than $g$, each in direct and inverted polarity. For each, count on how many care rows its column matches the required value. Take the best; ties are broken at random (\texttt{ee\_directed\_source}).
+  \item Rewire input $k$ of node $g$ to this signal. The constant from step 2 was only a probe; it never becomes a source.
+  \item The offspring with this rewiring is evaluated and takes part in selection together with the other three, as in Fig.~\ref{th:fig-generation}.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  >={Stealth[length=2mm]},
+  gate/.style={draw, circle, minimum size=9mm, inner sep=0pt, fill=white},
+  pin/.style={draw, rounded corners=1pt, minimum width=6mm, minimum height=5mm, fill=black!5},
+  inv/.style={draw, circle, inner sep=0pt, minimum size=1.6mm, fill=white}
+]
+\begin{scope}[on background layer]
+  \fill[accent!12, rounded corners=6pt] (4.3,0.75) rectangle (8.1,2.6);
+\end{scope}
+\node[pin] (a) at (0,2.2) {$a$};
+\node[pin] (b) at (0,0.6) {$b$};
+\node[pin] (c) at (0,-0.8) {$c$};
+\node[gate] (n2) at (2.6,0.6) {$n_2$};
+\node[gate] (n1) at (2.6,-0.8) {$n_1$};
+\node[gate] (n3) at (5.2,1.7) {$n_3$};
+\node[pin] (y1) at (7.5,1.7) {$y_1$};
+\node[pin] (y0) at (7.5,-0.8) {$y_0$};
+\draw[->] (a.east) -- (n3.150);
+\draw[->] (b.east) -- (n2.170);
+\draw[->] (c.east) -- (n2.200);
+\draw[->] (b.east) -- (n1.160);
+\draw[->] (c.east) -- (n1.190);
+\node[inv] at ($(n1.160)+(-0.12,0.03)$) {};
+\node[inv] at ($(n1.190)+(-0.12,-0.02)$) {};
+\draw[->, dashed, black!45] (n2.east) -- node[sloped, below, font=\scriptsize, black!55] {input 1 disconnected} (n3.210);
+\node[draw, fill=red!12, rounded corners=1pt, font=\footnotesize, inner sep=2pt] (probe) at (5.2,0.35) {0 / 1};
+\draw[->, red!70!black, thick] (probe.north) -- (n3.south);
+\draw[->] (n3.east) -- (y1.west);
+\draw[->] (n1.east) -- (y0.west);
+\node[font=\footnotesize, accent!70!black, anchor=north east] at (8.1,2.6) {cone of $n_3$};
+\node[font=\footnotesize, align=left, anchor=west] at (8.3,1.7) {changes\\during the probe};
+\node[font=\footnotesize, align=left, anchor=west] at (8.3,-0.8) {does not change};
+\end{tikzpicture}
+\caption{Directed mutation probe on the circuit from the example below. Input 1 of node $n_3$ temporarily receives the constant 0, then 1. Only the cone from $n_3$ to the outputs (green background) is recomputed, here $n_3$ and output $y_1$. Output $y_0$ does not depend on $n_3$ and does not enter the count of $e_0$, $e_1$. Small circles on the inputs of $n_1$ denote inversion.}
+\label{th:fig-directed-probe}
+\end{figure}
+
+\begin{example}[: directed mutation finds the missing function]
+A problem with three inputs $a, b, c$ and two outputs: $y_0 = \neg b \wedge \neg c$ and $y_1 = a \wedge (b \vee c)$. The current circuit:
+\[
+  n_1 = \mathrm{AND}(\neg b, \neg c) \to y_0, \qquad n_2 = \mathrm{AND}(b, c), \qquad n_3 = \mathrm{AND}(a, n_2) \to y_1 .
+\]
+Output $y_0$ is correct, while $y_1 = a \wedge b \wedge c$ is wrong in rows 101 and 110. There are 14 correct bits out of 16. Errors are only in $y_1$, so node $g$ is taken from its cone $\{n_2, n_3\}$. Suppose $g = n_3$ and input $k = 1$ (currently $n_2$) are chosen.
+
+With constant 0 on the input we get $y_1 = 0$, with one we get $y_1 = a$. The errors $e_0$, $e_1$ are counted over all outputs that changed during the probe, that is, only over $y_1$:
+\begin{center}
+\small
+\begin{tabular}{@{}c|c|ccc|ccccc|c@{}}
+\toprule
+row $abc$ & target $y_1$ & $e_0$ & $e_1$ & $\rho$ & $a$ & $b$ & $c$ & $n_1$ & $n_2$ & $\neg n_1$\\
+\midrule
+000 & 0 & 0 & 0 & $\ast$ & 0 & 0 & 0 & 1 & 0 & 0\\
+001 & 0 & 0 & 0 & $\ast$ & 0 & 0 & 1 & 0 & 0 & 1\\
+010 & 0 & 0 & 0 & $\ast$ & 0 & 1 & 0 & 0 & 0 & 1\\
+011 & 0 & 0 & 0 & $\ast$ & 0 & 1 & 1 & 0 & 1 & 1\\
+100 & 0 & 0 & 1 & \textbf{0} & 1 & 0 & 0 & 1 & 0 & 0\\
+101 & 1 & 1 & 0 & \textbf{1} & 1 & 0 & 1 & 0 & 0 & 1\\
+110 & 1 & 1 & 0 & \textbf{1} & 1 & 1 & 0 & 0 & 0 & 1\\
+111 & 1 & 1 & 0 & \textbf{1} & 1 & 1 & 1 & 0 & 1 & 1\\
+\midrule
+\multicolumn{5}{r|}{matches on 4 care rows:} & 3 & 3 & 3 & 0 & 2 & \textbf{4}\\
+\multicolumn{5}{r|}{matches with inversion:} & 1 & 1 & 1 & 4 & 2 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+In rows with $a = 0$, input $k$ has no effect: $n_3 = 0$ for any value. These rows are don't-cares. On the remaining four rows the required value is $\rho = 0, 1, 1, 1$, that is $b \vee c$. The circuit has no such node, but it has $n_1 = \neg b \wedge \neg c$, and its inversion $\neg n_1 = b \vee c$ matches $\rho$ on all four rows. Edge inversion in an AIG costs nothing, so the candidate $\neg n_1$ gets score 4 and wins. The current source $n_2$ in direct polarity is skipped, and $\neg n_2$ has only 2.
+
+The offspring: $n_3 = \mathrm{AND}(a, \neg n_1)$. Now $y_1 = a \wedge (b \vee c)$, with 16 correct bits out of 16. Node $n_2$ became inactive, and the cost dropped from 3 to 2 AND. This offspring is the best of the four and becomes the parent.
+\end{example}
+
+A candidate with a full match does not always exist. If the circuit had no $n_1$, the best candidates would be $a$, $b$ and $c$ with score 3, and the code would pick one of them at random. Each of them gives 7 correct bits of $y_1$ out of 8 instead of 6: a step forward, though not all the way.
+
+\textbf{Required input value.} Let $g$ be an active AND node, $k \in \{0, 1\}$ its input, $C$ the current circuit and $c_j(t)$ the correctness of output $j$ in row $t$. Denote by $C[k \leftarrow b]$ the circuit where input $k$ of node $g$ is forced to the constant $b$ on all rows. For each row
+\[
+  e_b(t) = \sum_{j} \big[\,C[k \leftarrow b]_j(t) \ne y_j(t)\,\big],\qquad b \in \{0, 1\},
+\]
+is the number of wrong outputs in row $t$ if $b$ is fed to the input. Then the required value is
+\[
+  \rho(t) =
+  \begin{cases}
+    0, & e_0(t) < e_1(t),\\
+    1, & e_1(t) < e_0(t),\\
+    \ast, & e_0(t) = e_1(t).
+  \end{cases}
+\]
+The value $\ast$ means that in row $t$ this input has no effect (don't-care). Both variants are computed by two passes down the cone from $g$ with the existing incremental evaluation: only the input column changes, and nodes outside the cone stay as they were.
+
+\textbf{Choosing the new source.} Candidates: problem inputs and active nodes with an address less than $g$, each in two polarities (inversion is free). For a candidate $s$ with polarity $p$
+\[
+  \mathrm{score}(s, p) = \big|\{\, t : \rho(t) \ne \ast,\ \mathrm{col}(s)_t \oplus p = \rho(t) \,\}\big| ,
+\]
+and input $k$ of node $g$ is rewired to the candidate with the highest $\mathrm{score}$. The score is one XOR, an AND with the care-row mask and a popcount per word, so a candidate costs as much work as one evaluation column. The constants 0 and 1 are not among the candidates: the loop in \texttt{ee\_directed\_source} goes only over the addresses of problem inputs and nodes. The constant is needed only for the probe in step 2; an input connected to a constant would make the AND node redundant. The current source of the input in the same polarity is also skipped, so the mutation always changes something.
+
+\textbf{Choosing the node.} Node $g$ is chosen uniformly among the active nodes that lie in the input cone of at least one output with errors. Input $k$ is chosen uniformly from the two.
+
+\textbf{When it applies.} Only while the circuit is incorrect ($c < c_{\max}$): after the solution $\rho$ is $\ast$ everywhere, since there are no errors. In the 50/50 mode offspring 0 and 2 receive the directed mutation; in the old mode one of the $\lambda = 4$ offspring receives it with probability $p_{\mathrm{dir}}$; the remaining offspring mutate as usual. The offspring goes through ordinary selection, so the directed step bypasses nothing: if it makes the circuit worse, it is simply not accepted. This mutation works in the gate stage, where all inputs have width 1; it is not defined for modules with buses.
+
+\textbf{Counters in the log.} At the end of the stage the program prints the line
+\begin{center}
+\texttt{gate stage: directed mutations 5210, accepted 1630, more correct bits 412}
+\end{center}
+(the numbers here are illustrative). The sum is over all enabled runs of the stage.
+\begin{itemize}
+  \item \emph{directed mutations}: how many times the directed mutation was applied, that is, the choice in steps 1--4 succeeded and the offspring received it. In the 50/50 mode each of the two offspring of a generation is counted separately.
+  \item \emph{accepted}: how many times the directed offspring was the best of the four and became the parent. This includes neutral steps (the same number of correct bits) and backward steps accepted on debt (section~\ref{th:debt}).
+  \item \emph{more correct bits}: how many times the directed offspring was the best and had strictly more correct bits than the parent. These are real steps forward.
+\end{itemize}
+The ratio \emph{accepted}/\emph{directed mutations} shows how often a directed step wins selection, and \emph{more correct bits}/\emph{directed mutations} how often it actually fixes rows. An offspring that lost selection counts neither in \emph{accepted} nor in \emph{more correct bits}, even if by itself it was better than the parent.
+
+\textbf{Cost.} The two cone passes and the candidate scan cost about as much as 3--10 ordinary evaluations depending on circuit size (an estimate from the original design; measured, one choice costs 0.4--0.9 of an ordinary generation). In the 50/50 mode two offspring out of four are directed, so incorrect runs compute two choices per generation.
+
+\textbf{Limits.} The required value is computed for one input with the rest of the circuit fixed, so it is local: it finds steps that fix rows immediately and does not see steps that are useful only in combination with others. Also, the candidate with the best $\mathrm{score}$ may fix some rows and break others through other outputs; the count $e_b$ covers all outputs, so such cases show up in $\rho$ as rows with fewer errors.
+
+\textbf{Parameters.}
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+parameter & meaning & value\\
+\midrule
+\texttt{EE\_DIRECTED\_ALL} & which offspring receive the mutation & 2 (offspring 0 and 2)\\
+$p_{\mathrm{dir}}$ & probability in the old mode (\texttt{EE\_DIRECTED\_ALL} $= 0$) & 0.5\\
+candidates & problem inputs and active nodes with a lower address & all\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Test plan (original).} Problems where a solution is hard to find: ex60 (output 2), ISQRT8, POP8 from scratch, 74181. Measure the number of generations and the time to the first solution with $p_{\mathrm{dir}} = 0$ and $0{,}25$ on the same seeds. The measurements above and the mode comparison on DIV3 partly covered this plan; ex60 and 74181 have not been measured separately yet.
+
+\subsection{Directed compression: resubstitution with don't-cares}\label{th:resub}
+
+\textbf{Status.} Implemented. The pass \texttt{ee\_resub\_run} runs in the SAT stage right after NPN table rewriting and works only with correct circuits (switch \texttt{EE\_RESUB} $= 1$). The mutation after the solution is enabled by the switch \texttt{EE\_RESUB\_MUTATION} $= 1$. By default \texttt{EE\_RESUB\_ALL} $= 2$: offspring 0 and 2 of every generation receive it, as with directed mutation before the solution (section~\ref{th:es}). The rate \texttt{EE\_RESUB\_RATE} $= 0{,}5$ applies only in the old mode \texttt{EE\_RESUB\_ALL} $= 0$. With both switches at zero the behaviour is the same as before the changes: an evolution run with fixed seeds gave bit-identical genomes. Measured numbers:
+\begin{itemize}
+  \item 2000 random correct circuits (3--8 inputs, up to 67 nodes): the care-row mask matched enumeration on all 817\,272 (node, row) pairs, and after each accepted replacement the circuit is correct on all rows.
+  \item Evolved DIV3 and MUL3 circuits from the local SAT set (33--52 AND): the pass alone finds nothing, and NPN table rewriting gives the same numbers as before. After window rewriting (39/48/33/43/34/34 AND), resubstitution removes more nodes on three circuits out of six: DIV3 $39 \to 37$, $48 \to 47$ and $43 \to 41$; MUL3 stays at 34. In the SAT stage the pass currently runs only before the windows, so this gain is not taken there; a second call after the windows costs less than a millisecond. The pass takes 0.1--0.3~ms on 64 rows.
+  \item The 74181 circuit from the reference book (93 AND, 16\,384 rows): rewriting gives 75, resubstitution alone 73, rewriting followed by resubstitution 70, and the reverse order 69. The resubstitution pass after rewriting takes about 4~ms.
+  \item Gate stage from a correct seed, 200\,000 generations, 8 seeds: without the mutation DIV3 stays at 52 AND for all seeds; with the mutation the mean cost is 48.4 ($p_{\mathrm{res}} = 0{,}25$), 48.0 ($0{,}5$) and 48.5 ($0{,}75$), with the best at 45. Every proposed replacement with positive gain passed selection. On MUL3 (37 AND) replacements are rare, and only one seed with $p_{\mathrm{res}} = 0{,}75$ reached 36.
+\end{itemize}
+
+\textbf{Idea.} Directed mutation (section~\ref{th:directed}) asks how to change an input so as to fix rows; a correct circuit has no such step. For compression the same required value answers a different question: can a node be replaced by an existing signal. If so, the node and its whole exclusive part disappear. This is resubstitution with observability don't-cares, which ABC performs with \texttt{resub} and \texttt{mfs} (Mishchenko, Brayton et al.). Our SAT windows (section~\ref{th:window}) use only don't-cares on the window input side, that is, combinations that never occur; they do not see don't-cares on the output side, where the node value is not observable anywhere. Resubstitution adds exactly those.
+
+\textbf{Step by step} (\texttt{ee\_shrink\_pick}, the parent circuit is correct):
+\begin{enumerate}[label=\arabic*.]
+  \item Pick a random active node $g$.
+  \item Force the output of $g$ to the constant 0, then 1, and compute the circuit outputs. Rows where at least one output changed are care rows; in the remaining rows the value of $g$ is not observable anywhere (\texttt{ee\_shrink\_care}).
+  \item The required value on care rows equals the current column of $g$: the circuit is correct, so $g$ already has the right value where it matters.
+  \item Compute the MFFC of node $g$: $g$ itself and all nodes that feed only it. Exactly that many nodes disappear if nothing uses $g$ any more.
+  \item Go through the candidates: the constant, problem inputs, active nodes with an address less than the first consumer of $g$ (they certainly do not depend on $g$). A candidate fits if in one of the polarities it matches $g$ on all care rows. The gain equals the MFFC size minus the MFFC nodes that the candidate itself still needs.
+  \item If there is no single candidate, try a pair: node $g$ stays, but its inputs are replaced by two existing signals with lower addresses. The gain is then 1 less, because $g$ stays.
+  \item If the best gain is positive, write the changes: all node inputs and outputs that took $g$ now take the candidate (taking edge inversion into account). One offspring receives these changes and goes through the ordinary evaluation and selection.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  >={Stealth[length=2mm]},
+  gate/.style={draw, circle, minimum size=9mm, inner sep=0pt, fill=white},
+  dead/.style={gate, draw=black!30, text=black!35, fill=black!4},
+  pin/.style={draw, rounded corners=1pt, minimum width=6mm, minimum height=5mm, fill=black!5},
+  inv/.style={draw, circle, inner sep=0pt, minimum size=1.6mm, fill=white}
+]
+\begin{scope}
+  \node[font=\small\bfseries] at (2.4,2.9) {before: 3 AND};
+  \begin{scope}[on background layer]
+    \fill[red!12, rounded corners=6pt] (1.4,-1.05) rectangle (3.85,1.15);
+  \end{scope}
+  \node[pin] (a) at (0,2.1) {$a$};
+  \node[pin] (b) at (0,0.7) {$b$};
+  \node[pin] (c) at (0,-0.6) {$c$};
+  \node[gate] (n1) at (2.0,-0.4) {$n_1$};
+  \node[gate] (n2) at (3.2,0.5) {$n_2$};
+  \node[gate] (n3) at (4.6,1.5) {$n_3$};
+  \node[pin] (y) at (5.9,1.5) {$y$};
+  \draw[->] (a.east) -- (n3.160);
+  \draw[->] (a.east) -- (n1.140);
+  \node[inv] at ($(n1.140)+(-0.09,0.08)$) {};
+  \draw[->] (c.east) -- (n1.190);
+  \draw[->] (n1.east) -- (n2.220);
+  \node[inv] at ($(n2.220)+(-0.09,-0.07)$) {};
+  \draw[->] (b.east) -- (n2.170);
+  \draw[->] (n2.east) -- (n3.220);
+  \draw[->] (n3.east) -- (y.west);
+  \node[font=\footnotesize, red!60!black] at (2.6,-1.3) {MFFC$(n_2) = \{n_1, n_2\}$};
+\end{scope}
+\draw[->, very thick, accent] (6.6,0.6) -- node[above, font=\footnotesize] {$n_2 \to b$} (7.8,0.6);
+\begin{scope}[xshift=8.4cm]
+  \node[font=\small\bfseries] at (2.4,2.9) {after: 1 AND};
+  \node[pin] (a) at (0,2.1) {$a$};
+  \node[pin] (b) at (0,0.7) {$b$};
+  \node[pin] (c) at (0,-0.6) {$c$};
+  \node[dead] (n1) at (2.0,-0.4) {$n_1$};
+  \node[dead] (n2) at (3.2,0.5) {$n_2$};
+  \node[gate] (n3) at (4.6,1.5) {$n_3$};
+  \node[pin] (y) at (5.9,1.5) {$y$};
+  \draw[->] (a.east) -- (n3.160);
+  \draw[->, black!25] (a.east) -- (n1.140);
+  \draw[->, black!25] (c.east) -- (n1.190);
+  \draw[->, black!25] (n1.east) -- (n2.220);
+  \draw[->, black!25] (b.east) -- (n2.170);
+  \draw[->, thick, accent!80!black] (b.east) to[out=0, in=200] (n3.200);
+  \draw[->] (n3.east) -- (y.west);
+  \node[font=\footnotesize, black!50] at (2.6,-1.3) {$n_1$, $n_2$ inactive};
+\end{scope}
+\end{tikzpicture}
+\caption{Resubstitution on the example below. Node $n_2$ matches input $b$ on all rows where its value is observable at the output. The consumer $n_3$ is rewired to $b$, and the whole exclusive part of $n_2$ (red background) becomes inactive.}
+\label{th:fig-resub}
+\end{figure}
+
+\begin{example}[: resubstitution with don't-care rows]
+The target is $y = a \wedge b$. Evolution found a correct but redundant circuit
+\[
+  n_1 = \mathrm{AND}(\neg a, c), \qquad n_2 = \mathrm{AND}(\neg n_1, b), \qquad n_3 = \mathrm{AND}(a, n_2) \to y .
+\]
+$g = n_2$ is chosen. Because $n_3 = a \wedge n_2$, the value of $n_2$ is observable at the output only when $a = 1$:
+\begin{center}
+\small
+\begin{tabular}{@{}c|cc|cc|ccc@{}}
+\toprule
+row $abc$ & $n_1$ & $n_2$ & care & $\rho$ & $b$ & $c$ & $a$\\
+\midrule
+000 & 0 & 0 & & $\ast$ & 0 & 0 & 0\\
+001 & 1 & 0 & & $\ast$ & 0 & 1 & 0\\
+010 & 0 & 1 & & $\ast$ & 1 & 0 & 0\\
+011 & 1 & 0 & & $\ast$ & \textcolor{black!50}{1} & 1 & 0\\
+100 & 0 & 0 & yes & 0 & 0 & 0 & 1\\
+101 & 0 & 0 & yes & 0 & 0 & \textcolor{red!70!black}{1} & 1\\
+110 & 0 & 1 & yes & 1 & 1 & \textcolor{red!70!black}{0} & 1\\
+111 & 0 & 1 & yes & 1 & 1 & 1 & 1\\
+\midrule
+\multicolumn{5}{r|}{match on all care rows:} & \textbf{yes} & no & no\\
+\bottomrule
+\end{tabular}
+\end{center}
+Input $b$ differs from $n_2$ only in row 011, and that row is a don't-care. So $b$ can replace $n_2$. The MFFC of node $n_2$ consists of $n_2$ and $n_1$, because $n_1$ feeds only $n_2$; the candidate $b$ is a problem input and needs neither of them. The gain is $2 - 0 = 2$. The offspring has $n_3 = \mathrm{AND}(a, b)$, the cost drops from 3 to 1 AND, and the circuit is correct.
+
+A window that contains only $n_1$ and $n_2$ will not see this replacement: all combinations of $a, b, c$ occur, and the function $n_2 = b \wedge \neg(\neg a \wedge c)$ by itself is not equal to $b$. The replacement is allowed only by the knowledge that for $a = 0$ the value of $n_2$ is not observable at the output.
+\end{example}
+
+\textbf{Required node value.} For an active node $g$ and row $t$, denote by $C[g \leftarrow b]$ the circuit where the output of $g$ is forced to $b$. Row $t$ is a \emph{don't-care} for $g$ if $C[g \leftarrow 0]$ and $C[g \leftarrow 1]$ give the same outputs in row $t$; otherwise the required value $\rho_g(t)$ is the one for which the outputs are correct. In a correct circuit $\rho_g(t) = \mathrm{col}(g)_t$ on all care rows. The care-row mask is computed by two passes down the cone from $g$, just as in directed mutation.
+
+\textbf{Candidates and check.} A signal $s$ with polarity $p$ can replace $g$ if
+\[
+  \mathrm{col}(s)_t \oplus p = \rho_g(t)\quad\text{for all care rows } t,
+\]
+and $s$ does not depend on $g$ (otherwise a cycle forms). Candidates: the constant (here it can be a replacement, because a node equal to 0 or 1 on all care rows really is redundant), problem inputs, and nodes that do not lie in the output cone of $g$. In the code these are active nodes with an address less than the address of the first consumer of $g$. Checking one candidate is an XOR, a mask and a comparison with zero per word.
+
+\textbf{Gain.} After the replacement all consumers of $g$ take $s$, and the nodes of the exclusive cone of $g$ become dead (MFFC: nodes that feed only $g$). The gain equals the MFFC size minus zero new nodes, minus those MFFC nodes that lie in the cone of the candidate itself: they stay alive. The variant with one new node: $g$ is replaced by $\mathrm{AND}(s_1^{p_1}, s_2^{p_2})$ of two existing signals, and the gain then equals the MFFC minus 1; pairs are enumerated only among candidates that match $\rho_g$ on the ones (for AND both must be 1 where $\rho_g = 1$), which narrows the enumeration sharply.
+
+\textbf{Order of application.} A replacement is accepted only if the cost strictly drops. After each replacement the care-row masks of other nodes may change, so the pass recomputes them for the affected nodes. The result is checked on all rows.
+
+\textbf{Where it applies.}
+\begin{itemize}
+  \item As a SAT-stage pass for correct circuits, together with NPN table rewriting and before the windows. Resubstitution is cheap (linear in the number of rows per candidate), so it can go through the whole circuit in milliseconds.
+  \item As a mutation after the solution: offspring 0 and 2 (in the old mode one offspring with probability $p_{\mathrm{res}}$) receive the best replacement instead of an ordinary mutation, each for its own random node. This gives evolution directed compression steps, just as directed mutation gives steps towards the solution.
+\end{itemize}
+
+\textbf{Parameters.}
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+parameter & meaning & value\\
+\midrule
+\texttt{EE\_RESUB\_ALL} & which offspring receive the mutation & 2 (offspring 0 and 2)\\
+$p_{\mathrm{res}}$ & probability in the old mode (\texttt{EE\_RESUB\_ALL} $= 0$) & 0.5\\
+variant with a new node & replacement by an AND of two existing signals & yes\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Step schedule}\label{th:step}
+
+At the start of the search the circuit is far from correct, and one mutation changes too little. Near the solution a large mutation almost always destroys what has been found. So the step size of the odd offspring depends on the share of errors:
+\[
+  k = \max\Big(1,\ \Big\lfloor 0{,}25 \Big(1 - \frac{c}{c_{\max}}\Big) |A| + 0{,}5 \Big\rfloor\Big).
+\]
+At $0\,\%$ correct bits a quarter of the active nodes changes, at $100\,\%$ one. Even offspring always have step 1, so refinement never stops. The activity mask stays the parent's for all $k$ mutations: the activity of the second and later mutations is checked against the parent, and changes made by the first mutation do not affect it.
+
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+correct share $c/c_{\max}$ & 0 & 0.5 & 0.8 & 0.9 & 0.95 & 0.99\\
+\midrule
+$k$ at $|A| = 40$ & 10 & 5 & 2 & 1 & 1 & 1\\
+$k$ at $|A| = 120$ & 30 & 15 & 6 & 3 & 2 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.82\textwidth, height=5.6cm,
+  xmin=0, xmax=1, ymin=0, ymax=32,
+  xlabel={share of correct bits $c/c_{\max}$},
+  ylabel={step $k$ of odd offspring},
+  xtick={0,0.2,0.4,0.6,0.8,0.9,1},
+  x tick label style={/pgf/number format/use comma},
+  ytick={1,5,10,15,20,25,30},
+  grid=major, grid style={black!10},
+  legend pos=north east, legend cell align=left,
+  tick label style={font=\footnotesize}, label style={font=\small}, legend style={font=\footnotesize}
+]
+\addplot[very thick, accent, domain=0:1, samples=721, const plot] {max(1, floor(0.25*(1-x)*120 + 0.5))};
+\addlegendentry{$|A| = 120$}
+\addplot[very thick, black!60, dashed, domain=0:1, samples=721, const plot] {max(1, floor(0.25*(1-x)*40 + 0.5))};
+\addlegendentry{$|A| = 40$}
+\end{axis}
+\end{tikzpicture}
+\caption{Step schedule. While the circuit is far from the target, odd offspring change many nodes at once; near the solution the step falls to 1, and all offspring refine the circuit with single mutations. Even offspring always have step 1.}
+\label{th:fig-step}
+\end{figure}
+
+\begin{example}[: how $k$ is computed]
+The circuit has $|A| = 40$ active AND nodes, the problem has $c_{\max} = 512$ bits, and $c = 384$ are correct. The share of incorrect bits is $1 - 384/512 = 0{,}25$, so $0{,}25 \cdot 0{,}25 \cdot 40 = 2{,}5$, and after rounding $k = \lfloor 2{,}5 + 0{,}5 \rfloor = 3$. Offspring 1 and 3 receive 3 active mutations each, offspring 0 and 2 one each. After the solution $c = c_{\max}$, the expression gives 0, and the odd offspring also receive one mutation.
+\end{example}
+
+\subsection{Edge inversion}\label{th:invert}
+
+In an AIG the inversion flag is part of the third part of the gene, together with $\mathit{offset}$. For a slice of width 1, a mutation of this part inverts the flag with probability $1/2$ and picks another bit of the port with probability $1/2$. If there are no other bits (a port of width 1), the mutation always inverts the flag. For a slice wider than 1 the flag has no effect, and the mutation only shifts the slice. The inversion therefore lives on the edge, as in an AIG, and the genome needs no separate NOT nodes.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+input source & before & after a mutation of the third part of the gene\\
+\midrule
+AND node (width 1) & $n_7$ & $\neg n_7$ (always inversion)\\
+task input of width 8, bit 3 & $x[3]$ & $\neg x[3]$ or $x[j]$, $j \ne 3$ ($1/2$ each)\\
+slice of width 4 of a module bus & $s[0{:}3]$ & $s[j{:}j{+}3]$, another shift, no inversion\\
+\bottomrule
+\end{tabular}
+\end{center}
+In the gate stage all inputs have width 1, so a mutation of the third part of the gene there either inverts the edge or (for a wide task input) takes another bit of it.
+
+\subsection{Module choice with adaptive weights}\label{th:weights}
+
+When the function gene changes, the new module is chosen from $[\mathit{first}, \mathit{allowed}) \setminus \{f_{\text{current}}\}$ with weights
+\[
+  P(f) \propto \frac{s_f + 1}{t_f + 2},
+\]
+where $t_f$ is the number of offspring whose single mutation changed the function of an active node to $f$, and $s_f$ is the number of those that became the parent. This is the Laplace estimate (rule of succession) of the success probability with a uniform prior: an untried module has weight $1/2$, and a module that often gives accepted steps is chosen more often. The switch \texttt{EE\_WEIGHT\_STRICT} sets what counts as a success. By default it equals 1, and only a strict improvement counts as a success: the offspring became the parent and is better than it. With the value 0 a neutral step would also count, because acceptance in Section~\ref{th:es} includes equality. Offspring with several mutations are excluded from the statistics, because the success cannot be attributed to one change. Each run keeps its own statistics, and they start from zero in every stage. A module hidden by dropout (Section~\ref{th:dropout}) has weight 0.
+
+\begin{example}[: weights of three modules]
+The numbers are illustrative. The module stage allows the AND primitive, the full adder FA and the MUX module. The current function of the mutated node is AND, so it is excluded from the choice.
+\begin{center}
+\begin{tabular}{@{}lrrcr@{}}
+\toprule
+module & trials $t_f$ & successes $s_f$ & weight $\frac{s_f+1}{t_f+2}$ & probability\\
+\midrule
+AND & 300 & 20 & 0{,}069 & 0 (current)\\
+FA & 40 & 9 & 0{,}238 & $0{,}238 / 0{,}738 = 32\,\%$\\
+MUX & 0 & 0 & 0{,}500 & $0{,}500 / 0{,}738 = 68\,\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The untried MUX has the largest weight $1/2$ for now: the Laplace estimate gives new modules a chance. If after 20 trials MUX gives only one success, its weight drops to $2/22 = 0{,}09$, and FA will be chosen more often.
+\end{example}
+
+\subsection{Input inheritance}\label{th:inherit}
+
+When the function of a node changes from a module with $a$ ports to a module with $a' > a$ ports, the first $a$ inputs stay, and each new input $k \in [a, a')$ copies one of the old inputs with probability $1/2$, otherwise it points to a random signal among the last 8 addresses before the node. This way the new module receives signals from the same place in the circuit where the old one stood.
+
+\textbf{Sticky inputs (implemented, \texttt{EE\_STICKY\_INPUTS} $= 1$).} In the module stage \texttt{ee\_evolver\_init} marks all slots beyond the node's arity with a special ``never used'' reference (a constant with port 255). When the arity grows, a slot with this reference is filled by the rule above, and any other slot keeps its reference. Evaluation and netlist conversion read only the slots up to the arity, so the mark does not affect the circuit. A consequence of the rule above: if the function changes from $a'$ inputs to $a < a'$ and back, inputs $a, \dots, a'-1$ are filled anew, and the old references are lost. The step ``try another function and return'' therefore almost always breaks the circuit, and a node can try functions only together with rewiring. The input genes beyond the current arity are already kept, though: evaluation does not read them, and gene selection for mutation skips them (Section~\ref{th:single}). Sticky inputs use this: when the arity grows, a slot that was once in use takes its stored reference, and only a slot that has never been used is filled by the rule above. Then FA $\to$ AND $\to$ FA returns the node exactly to its previous state, and the node can try different functions on the same signals. The largest effect is expected in the module stage, where functions have different arities.
+\begin{center}
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+step & node function & slot 0 & slot 1 & slot 2\\
+\midrule
+start & FA (3 inputs) & $p$ & $q$ & $r$\\
+function mutation & AND (2 inputs) & $p$ & $q$ & \textcolor{black!50}{$r$ (not read)}\\
+return without sticky inputs & FA & $p$ & $q$ & new: copy of $p$ or $q$, or a random signal\\
+return with sticky inputs & FA & $p$ & $q$ & $r$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Switch \texttt{EE\_STICKY\_INPUTS}; the check is statistical: share of solutions, cost and number of generations to a solution with and without the switch.
+
+\subsection{Blocks-only stage}\label{th:blocks}
+
+When the library contains modules other than the primitive, the module stage can forbid the primitive: $\mathit{first} = 1$. Then the circuit consists of modules only, and the search runs at the block level. The primitive returns in the gate stage. In the current build this mode is off ($\mathtt{EE\_BLOCKS\_ONLY} = 0$), and the module stage sees the primitive together with the modules.
+\begin{center}
+\small
+\begin{tabular}{@{}lccl@{}}
+\toprule
+stage & $\mathit{first}$ & $\mathit{allowed}$ & what a node can hold\\
+\midrule
+gates & 0 & 1 & only AND (number 0 in the library)\\
+modules, \texttt{EE\_BLOCKS\_ONLY} $= 0$ & 0 & library size & AND or any module\\
+modules, \texttt{EE\_BLOCKS\_ONLY} $= 1$ & 1 & library size & modules only\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Kicks that destroy islands}\label{th:kick}
+
+\textbf{Status.} Kicks are off by default (\texttt{EE\_KICK\_C} $= 0$); the code remains. The fan-out (Section~\ref{th:fanout}) replaces them, in both cases at an epoch boundary of the gate stage: after a solution, the event-driven fan-out from the leader; before a solution, the fan-out of stuck runs. The debt threshold has its own multiplier \texttt{EE\_DEBT\_C} $= 8$, so the debt behaves as before. Without kicks there are no epoch explorers, and any run can take debt.
+
+\textbf{Why.} The $(1+4)$ strategy never accepts a worse circuit, and the step $k$ from Section~\ref{th:step} equals 1 for a solved circuit. If the cost can be reduced only by rebuilding 5--10 nodes at once, and every intermediate circuit is worse, the run will not get there. This is how MUL3 in AIG stayed at 37 nodes for five rounds in a row. A kick deliberately makes the circuit worse and lets the search climb again, possibly into another basin. This technique is known as iterated local search (Lourenço, Martin, Stützle, 2003): perturbation, then local search, then an acceptance rule. Destroying a region and rebuilding it is known as large neighborhood search (Shaw, 1998). Another way to take steps back, in small steps under the control of selection, is described in Section~\ref{th:debt}.
+
+\textbf{Why an island.} If $p$ active nodes are broken at random places, each damage is separate, and the cheapest fix is to revert the broken gene with one mutation. The search quickly returns to the same basin. If a connected region is broken, reverting it requires many coordinated mutations, and it is cheaper to assemble the region differently.
+
+\textbf{Island.} Let $A$ be the set of active nodes, and $H$ the undirected graph on $A$: an edge between two nodes if one is an input of the other. The target is $T = \max(1, \lfloor p |A| + 0{,}5 \rfloor)$ nodes.
+\begin{enumerate}[label=\arabic*.]
+  \item Choose $h \in \{1, 2, 3\}$ uniformly and $h$ centres uniformly from $A$ with replacement; a repeated centre is discarded, so there may be fewer than $h$ centres.
+  \item Using breadth-first search from all centres at once over $H$ (inputs and consumers), mark nodes until $T$ are marked. The marked nodes form the islands $W$: layer by layer around each centre.
+  \item Boundary $L$: all references by which the nodes of $W$ take signals from outside $W$ (task inputs or nodes outside $W$).
+  \item For each $i \in W$ in increasing address order: a new function uniformly among the non-hidden functions in $[\mathit{first}, \mathit{allowed})$, without adaptive weights, so that the kick stays exploration; each input uniformly from the references of $L$ with an address below $n + i$ and the nodes of $W$ with a lower address. In AIG an input of width 1 gets a random inversion flag.
+\end{enumerate}
+Consumers outside the island refer to the same addresses, so the island keeps the same external interface: the region is destroyed and rebuilt from the same signals. The address order is preserved, so the circuit stays acyclic.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  >={Stealth[length=1.8mm]},
+  nd/.style={draw, circle, minimum size=7mm, inner sep=0pt, fill=white},
+  ctr/.style={nd, fill=red!55, text=white, draw=red!60!black},
+  lay/.style={nd, fill=red!15, draw=red!60!black},
+  pin/.style={draw, rounded corners=1pt, minimum width=6mm, minimum height=5mm, fill=black!5},
+  ed/.style={->, black!55},
+  bd/.style={->, thick, orange!85!black}
+]
+\node[pin] (x1) at (0,2.4) {$x_1$};
+\node[pin] (x2) at (0,1.2) {$x_2$};
+\node[pin] (x3) at (0,0)   {$x_3$};
+\node[nd]  (A) at (1.6,2.4) {A};
+\node[lay] (B) at (1.6,1.2) {B};
+\node[lay] (C) at (1.6,0)   {C};
+\node[nd]  (D) at (3.2,2.4) {D};
+\node[ctr] (E) at (3.2,1.2) {E};
+\node[nd]  (F) at (3.2,0)   {F};
+\node[lay] (G) at (4.8,2.4) {G};
+\node[nd]  (H) at (4.8,1.2) {H};
+\node[lay] (I) at (4.8,0)   {I};
+\node[ctr] (J) at (6.4,1.8) {J};
+\node[nd]  (K) at (6.4,0.6) {K};
+\node[pin] (y0) at (7.7,1.8) {$y_0$};
+\node[pin] (y1) at (7.7,0.6) {$y_1$};
+\draw[ed] (x1) -- (A); \draw[ed] (x2) -- (A);
+\draw[bd] (x2) -- (B); \draw[bd] (x3) -- (B);
+\draw[bd] (x1) -- (C); \draw[bd] (x3) -- (C);
+\draw[ed] (A) -- (D); \draw[ed] (B) -- (D);
+\draw[ed] (B) -- (E); \draw[ed] (C) -- (E);
+\draw[ed] (C) -- (F); \draw[ed] (x3) to[bend right=20] (F);
+\draw[bd] (D) -- (G); \draw[ed] (E) -- (G);
+\draw[ed] (D) -- (H); \draw[ed] (F) -- (H);
+\draw[ed] (E) -- (I); \draw[bd] (F) -- (I);
+\draw[ed] (G) -- (J); \draw[bd] (H) -- (J);
+\draw[ed] (H) -- (K); \draw[ed] (I) -- (K);
+\draw[ed] (J) -- (y0); \draw[ed] (K) -- (y1);
+\begin{scope}[shift={(9.0,2.3)}, font=\footnotesize]
+  \node[ctr, minimum size=5mm] at (0,0) {};   \node[anchor=west] at (0.4,0) {island centre};
+  \node[lay, minimum size=5mm] at (0,-0.7) {}; \node[anchor=west] at (0.4,-0.7) {neighbour in graph $H$};
+  \draw[bd] (-0.3,-1.4) -- (0.3,-1.4);       \node[anchor=west] at (0.4,-1.4) {boundary reference $L$};
+  \node[anchor=west, align=left] at (-0.35,-2.4) {$W = \{E, J, B, C, G, I\}$,\\$L = \{x_1, x_2, x_3, D, F, H\}$};
+\end{scope}
+\end{tikzpicture}
+\caption{Kick islands with $h = 2$ and $T = 6$. The centres are $E$ and $J$; breadth-first search from both centres goes both to inputs and to consumers, so $B$, $C$ (inputs) and $G$, $I$ (consumers) join $E$. The six marked nodes get new random functions and inputs, chosen only from the boundary $L$ and from already rebuilt nodes of $W$ with a lower address. Nodes $A$, $D$, $F$, $H$, $K$ and the outputs do not change.}
+\label{th:fig-island}
+\end{figure}
+
+\textbf{When to kick.} Each run keeps its best individual $B$ separately from the parent. Let $g$ be the number of generations between two consecutive improvements of $B$. The run keeps a moving average
+\[
+  \bar g \leftarrow (1 - \alpha)\, \bar g + \alpha\, g, \qquad \alpha = 0{,}3,
+\]
+and a stagnation threshold
+\[
+  S = \begin{cases} S_0, & \text{no improvements yet},\\ \min\!\big(S_{\max},\ \max(S_{\min},\ c\,\bar g)\big), & \text{otherwise}, \end{cases}
+\]
+with $c = 8$, $S_{\min} = 50\,000$, $S_0 = 100\,000$, $S_{\max} = 200\,000$. A kick happens when more than $S$ generations have passed since the last strict improvement of the \emph{parent} or since the last kick. It must be the parent's improvements that are counted: after a kick the circuit recovers and improves often, although there is no new $B$ yet, and while it recovers there will be no next kick. The average $\bar g$ is computed over the improvements of $B$, so the threshold reflects the real progress rate of the run. A run that improves often gets a kick soon after stagnating; a slow one waits longer.
+
+\textbf{Explorers.} Kicking all runs at once works badly: the first version with $S_{\min} = 20\,000$ on MUL3 gave 771 kicks in the gate stage (about one per 20 thousand generations in each run), none gave a new best, and the result was 38 against 37 without kicks. The circuit had no time to recover after the destruction. Therefore, for each epoch $X = 4$ runs out of 16 (now, with 32 runs, 8) are chosen at random, and only they can be kicked. The rest work as plain $(1+4)$, and a run that has just stopped being an explorer has a whole epoch to recover. Over a stage of five epochs each run is an explorer $5 \cdot 4 / 16 = 1{,}25$ times on average. When a run becomes an explorer, its stagnation count starts anew.
+
+\textbf{Where kicks act.} In the gate stage the 4 explorers, chosen anew every epoch, can be kicked. In the module stage all runs that are already solved become explorers. A measurement showed that without kicks this stage does not make solved seeds cheaper (MUL3: 39 $\to$ 39 in all 16 runs), that is, these runs are idle, and a kick at the block level risks nothing. Unsolved runs in the module stage work without kicks. Optimisation of module bodies runs as a single run without kicks.
+
+\textbf{What the stage returns.} The stage returns the parent if it is not worse than $B$, otherwise $B$. After a kick a run may recover to the same cost but with a different structure. Then the new structure goes to the next stage, and the gate stage starts from another basin. If recovery fails, $B$ is returned, so the result of the stage is never worse.
+
+\textbf{Kick strength.} Let $f$ be the number of consecutive kicks after which $B$ did not improve. Then
+\[
+  p = \min\!\big(p_{\max},\ p_0 \cdot 2^{f}\big), \qquad p_0 = 0{,}05,\quad p_{\max} = 0{,}2 .
+\]
+The first kick is small, each unsuccessful one doubles the next, and a new best resets $f$ to zero. With $p_0 = 0{,}05$ and $p_{\max} = 0{,}2$ there are only three strength levels: $0{,}05$, $0{,}1$, $0{,}2$. This is the rule of basic variable neighborhood search (Mladenović, Hansen, 1997): the neighbourhood grows until an exit is found. Lourenço et al. (2003, Sec.~3.2) describe the same dependence: too small a perturbation returns the search to the same basin, too large a one turns ILS into a random restart, and the best strength depends on the problem.
+
+\textbf{Consequences.}
+\begin{itemize}
+  \item A kick always starts from $B$: parent $\leftarrow B$, then the islands. The run does not wander from a bad point to a worse one. In ILS terms this is the \texttt{Better} acceptance rule: the perturbation is always applied to the best solution found (Lourenço et al., 2003, Sec.~3.3).
+  \item The stage returns $B$ or a parent equal to it, so a kick never makes the stage result worse.
+  \item Migration (Section~\ref{th:migration}) copies the donor's $B$ into the target and immediately destroys islands in the copy with $p_0$. The target explores the neighbourhood of the best circuit.
+\end{itemize}
+The parameter $c = 0$ turns kicks off, and $p_0 = 0$ in migration gives an exact copy, so the new and old modes are compared on the same seeds.
+
+\subsection{Debt and return: allowed steps back}\label{th:debt}
+
+The mechanism is implemented in \texttt{ee\_evolve.h} (fields \texttt{debt}, \texttt{debt\_since} in \texttt{Evolver}, parameters \texttt{EE\_DEBT\_*}). The value \texttt{EE\_DEBT\_MAX = 0} turns it off. At the end of each stage the log records the number of debts, of repaid debts and of returns, and the deepest drop.
+
+\textbf{Problem.} The $(1+4)$ strategy accepts an offspring only if it is not worse than the parent (Section~\ref{th:es}). Neutral steps are allowed, worse ones never. A kick (Section~\ref{th:kick}) takes a step back on 5--20\,\% of active nodes at once, blindly, and after that the search only climbs again. Sometimes two steps forward need one step back: adding a node that fixes nothing yet, or temporarily breaking a few rows in order to fix more later. Neither $(1+4)$ nor the kick has such a path.
+
+\textbf{Common scale.} Fitness is lexicographic (Section~\ref{th:fitness}), and debt has to be expressed both in wrong bits and in gates. Let $e = c_{\max} - c$ be the number of wrong bits and $w$ the cost. The penalty is
+\[
+  \varphi(F) = \omega\, e + w, \qquad \omega > 0,
+\]
+where $\omega$ is the price of one wrong bit in gates. A smaller penalty is better. Choice of $\omega$:
+\begin{itemize}
+  \item If $\omega$ is larger than any possible cost difference, for example $\omega = N + 1$ for a genome of $N$ nodes of cost 1, then the order by $\varphi$ coincides with the order by $(c, w)$. Then the debt $D = d\,\omega$ allows $d$ extra wrong bits, and there is no trading of bits for gates.
+  \item If $\omega$ is small, the debt allows an exchange: with $\omega = 4$ one extra wrong bit costs as much as 4 gates. A circuit with one new wrong bit that is 4 gates cheaper has the same penalty.
+\end{itemize}
+The order by $\varphi$ applies only inside the debt. Selection of the best offspring, $B$ and the stage result are still determined by the lexicographic order $\succ$.
+
+\textbf{Debt with a term.} While the run progresses, nothing changes. When it stagnates by the same clock as the kick, that is, when more than $S_{\mathrm{d}} = S/2$ generations have passed since the last strict improvement of the parent ($S$ from Section~\ref{th:kick}), the run opens a debt. Let $t$ be the number of generations since opening, $F^{*}$ the fitness of the best of the four offspring, $F_B$ the fitness of $B$. The credit grows in steps:
+\[
+  D_t = \min\!\big(D_{\max},\ D_0 + \delta \lfloor t / \theta \rfloor\big),
+\]
+and the acceptance rule becomes:
+\[
+  \text{accept} \iff F^{*} \succeq F_{\text{par}} \ \lor\ \Big(\varphi(F^{*}) \le \varphi(F_{\text{par}}) + D_t \ \land\ \varphi(F^{*}) \le \varphi(F_B) + D_{\max}\Big).
+\]
+The first condition in the brackets allows a step back relative to the parent of at most $D_t$. The second bounds the total drop relative to $B$; otherwise a chain of small steps could lead arbitrarily far down.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.86\textwidth, height=5.4cm,
+  xmin=-2000, xmax=62000, ymin=0, ymax=15.5,
+  xlabel={generations since the debt was opened, $t$},
+  ylabel={credit $D_t$, units of $\varphi$},
+  xtick={0,10000,20000,30000,40000,50000},
+  xticklabels={0,10\,000,20\,000,30\,000,40\,000,50\,000},
+  scaled x ticks=false,
+  ytick={0,1,4,8,12},
+  grid=major, grid style={black!10},
+  tick label style={font=\footnotesize}, label style={font=\small}
+]
+\addplot[very thick, accent, domain=0:50000, samples=501, const plot] {min(12, 1 + floor(x/2000))};
+\addplot[dashed, black!60] coordinates {(-2000,12) (62000,12)};
+\node[font=\footnotesize, anchor=south west, inner sep=1pt] at (axis cs:500,12) {$D_{\max} = 12$: 3 bits or 12 AND};
+\addplot[thick, red!70!black] coordinates {(50000,0) (50000,15)};
+\node[font=\footnotesize, align=left, anchor=west, red!70!black] at (axis cs:50600,6) {$H$: return\\parent $\leftarrow B$};
+\addplot[thick, black!60] coordinates {(0,0) (0,15)};
+\node[font=\footnotesize, anchor=north west] at (axis cs:400,11.4) {$t = 0$: debt opened};
+\draw[<->, black!70] (axis cs:22000,13.3) -- node[above, font=\footnotesize] {full credit} (axis cs:50000,13.3);
+\draw[<->, black!70] (axis cs:0,13.3) -- node[above, font=\footnotesize] {grows by 1 per 2\,000} (axis cs:22000,13.3);
+\end{axis}
+\end{tikzpicture}
+\caption{Debt credit with the parameters from the code (\texttt{EE\_DEBT\_START} $= 1$, \texttt{EE\_DEBT\_STEP} $= 1$, \texttt{EE\_DEBT\_THETA} $= 2000$, \texttt{EE\_DEBT\_MAX} $= 12$, \texttt{EE\_DEBT\_TERM} $= 50\,000$). The debt opens when the parent has not strictly improved for $S/2$ generations. The credit reaches 12 after 22\,000 generations. If $B$ has not improved within 50\,000 generations, the parent returns to $B$. A new $B$ closes the debt earlier at any moment.}
+\label{th:fig-debt}
+\end{figure}
+
+\begin{example}[: two steps back and three forward]
+$\omega = 4$, $\varphi(B) = 4 \cdot 0 + 33 = 33$ (a correct circuit of 33 AND). The debt was opened 6\,100 generations ago, so $D_t = 1 + \lfloor 6100/2000 \rfloor = 4$.
+\begin{center}
+\begin{tabular}{@{}llccl@{}}
+\toprule
+step & best offspring & $\varphi$ & parent's $\varphi$ $+ D_t$ & decision\\
+\midrule
+1 & correct, 36 AND & 36 & $33 + 4 = 37$ & accepted into debt\\
+2 & 1 wrong bit, 34 AND & 38 & $36 + 4 = 40$ & accepted into debt (from $B$: $+5 \le 12$)\\
+3 & correct, 35 AND & 35 & & accepted normally (more bits)\\
+4 & correct, 32 AND & 32 & & new $B$, debt repaid\\
+\bottomrule
+\end{tabular}
+\end{center}
+The plain $(1+4)$ rule would reject steps 1 and 2, because they are worse than the parent. The debt allows passing through worse circuits if each step fits within the current credit and the total drop from $B$ is at most $D_{\max}$.
+\end{example}
+
+\textbf{Repayment.} If a strictly better $B$ is found during the debt, the debt is written off: $D \leftarrow 0$, the plain $(1+4)$ rule returns, and the stagnation clock starts from this generation. The new $B$ is the current parent, so the run continues from the new point.
+
+\textbf{Return.} $B$ is kept separately from the parent, as now. If $B$ has not improved within $H$ generations of debt, the debt is closed: parent $\leftarrow B$, $D \leftarrow 0$, and the stagnation clock starts anew. Hence the debt never makes the stage result worse: the stage still returns the parent only if it is not worse than $B$.
+
+\textbf{Two details.}
+\begin{itemize}
+  \item During a debt a strict improvement of the parent does not reset the stagnation clock. Otherwise a pair of steps down and up would reset the clock every time, and the run would never reach a kick. In debt only a new $B$ resets the clock.
+  \item Module statistics (Section~\ref{th:weights}) count as successes only acceptances by the first condition, $F^{*} \succeq F_{\text{par}}$. A step back accepted into debt does not count as a module success.
+\end{itemize}
+
+\textbf{Parameters.} Proposed initial values:
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+parameter & meaning & value\\
+\midrule
+$\omega$ & price of a wrong bit in gates & 4\\
+$D_{\max}$ & largest credit, $3\omega$: 3 bits or 12 gates & 12\\
+$D_0,\ \delta$ & initial credit and growth step & 1,\ 1\\
+$\theta$ & generations per growth step, $H / (2 D_{\max})$ & 2\,000\\
+$H$ & debt term, equal to $S_{\min}$ & 50\,000\\
+$S_{\mathrm{d}}$ & stagnation before the debt opens & $S/2$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The credit reaches $D_{\max}$ in half the term, and for the second half the run works with full credit. There is one main parameter: $D_{\max}$ in gates. The value $D_{\max} = 0$ turns the debt off, and the run works as now.
+
+\textbf{Relation to known methods.}
+\begin{itemize}
+  \item \emph{Threshold accepting} (Dueck, Scheuer, 1990) accepts a step if the penalty grows by at most a threshold $T$, and the threshold does not grow during the run. Our threshold moves the other way: it is zero while there is progress, grows only during stagnation and drops to zero after a success. The closest known relative is \emph{old bachelor acceptance} (Hu, Kahng, Tsao, 1995), where the threshold grows after rejections and shrinks after acceptances.
+  \item The second condition, $\varphi(F^{*}) \le \varphi(F_B) + D_{\max}$, is the \emph{record-to-record travel} rule (Dueck, 1993): the deviation is measured from the record.
+  \item \emph{Late acceptance hill climbing} (Burke, Bykov, 2017) accepts a candidate if it is not worse than the current solution or than the penalty $L$ steps ago, and has one parameter $L$. The allowed drop there is implicit: the history sets it. In our case the parent often stays at the same penalty for $10^5$ generations, because neutral drift does not change the penalty. The history array then fills with one value, and LAHC behaves like plain hill climbing; Namazi et al. (2018) report this behaviour.
+  \item \emph{Simulated annealing} (Kirkpatrick, Gelatt, Vecchi, 1983) accepts a deterioration by $\Delta$ with probability $e^{-\Delta/T}$ and needs a temperature scale and a cooling schedule. For Boolean CGP problems it needed fewer evaluations than $(1+4)$ (Kalkreuth, 2021, Sec.~5.5), but the temperature was tuned separately for each problem.
+\end{itemize}
+We choose an explicit credit in gates and bits for four reasons. Its meaning is visible in the log: ``the run allowed itself 2 bits and 4 gates''. The rule is deterministic and turns on only during stagnation. A single value $D_{\max} = 0$ gives the old mode on the same seeds. The guarantee of the stage result through $B$ is kept.
+
+\textbf{Debt and kick.} A kick is a large random step back from $B$, after which the search only climbs. A debt consists of small steps, each chosen by selection among four offspring, and the total drop is bounded by $D_{\max}$. Lourenço et al. (2003, Sec.~3.3) advise diversifying the search with many small accepted deteriorations instead of one large one, and the debt does exactly this. We propose that the mechanisms coexist on different runs: the epoch explorers (Section~\ref{th:kick}) are kicked, the rest can open a debt. A run that becomes an explorer closes its debt by returning to $B$, so one run never has both at once. In the module stage the explorers are the solved runs, so the unsolved ones get the debt there.
+
+\textbf{Limits.} The debt helps when a better architecture is reachable by several short steps down, each chosen by selection. If many nodes must change at once, and every partial change spoils many bits, the credit $D_{\max}$ will not be enough. Then a template seed (Section~\ref{th:elites}) or deeper SAT patching with more new gates works better.
+
+\textbf{Example: ISQRT8.} The task is $y = \lfloor \sqrt{x} \rfloor$ for an 8-bit $x$, output $y = (y_3 y_2 y_1 y_0)$. Let $m = \lfloor y/2 \rfloor = (y_3 y_2 y_1)$ be the high bits of the root. Then $y \in \{2m, 2m+1\}$ and
+\[
+  y_0 = \big[x \ge (2m+1)^2\big] = \big[x > 4m(m+1)\big].
+\]
+All the best evolved circuits (35--36 AND; ABC has a correct circuit of 36) are wrong only in $y_0$ and only in the rows
+\[
+  x = 4m(m+1) \in \{0, 8, 24, 48, 80, 120, 168, 224\}, \qquad m = 0, \dots, 7.
+\]
+There they give $y_0 = 1$ instead of 0. So evolution found a cheap approximation $y_0 \approx [x \ge 4m(m+1)]$, which differs from the correct one by a non-strict comparison and is wrong exactly at the boundary. In these rows $x/8 = m(m+1)/2$ is a triangular number $0, 1, 3, 6, 10, 15, 21, 28$. To fix the circuit, the equality detector $E = [x = 4m(m+1)]$ has to be removed from $y_0$: the condition $x_2 = x_1 = x_0 = 0$ and the check that the high 5 bits of $x$ are the triangular number of $m$. SAT patching with at most 5 new gates on $y_0$ returned UNSAT, that is, no such cheap patch exists. In debt terms with $\omega = 4$, eight wrong bits cost 32 units. If the fix can be assembled node by node, each intermediate step costs a few units, and the last one returns 32, such a path fits within $D_{\max} = 12$. An experiment will show whether such a path exists.
+
+\textbf{Test plan.} The same seeds with and without debt on three tasks where the search got stuck:
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+task & our best & ABC & expected from the debt\\
+\midrule
+ISQRT8 & wrong, 35--36 AND & 36 & a correct circuit\\
+POP8 & 43 & 37 & leaving the two-POP4 architecture\\
+DIV3 & 32 & 31 & one gate less\\
+\bottomrule
+\end{tabular}
+\end{center}
+Modes: no debt; debt only ($c = 0$); debt and kicks together. For each mode, 5 seed sets. The log records the number of opened debts, the share repaid, the share of returns and the largest actual drop of $\varphi$ relative to $B$ before repayment. The last value shows whether $D_{\max}$ is too small.
+
+\subsection{Idea: swapping cones with the inactive part}\label{th:swap}
+
+This is an idea for discussion. No decision to implement it has been made: first we need to make sure it is needed. The section records the rules and parameters so that we can come back to them.
+
+\textbf{Problem.} The genome has $N = 256$ nodes, and the POP8 circuit occupies 37--50 of them. The remaining 200-odd nodes are inactive: mutations in them are neutral, selection does not see them, and they drift randomly. Turner and Miller showed that such explicit drift is useful, and that genomes where over 95\,\% of genes are inactive evolve best. But material from the inactive part enters the circuit only by chance, when an input or output mutation hits the right node. Section~\ref{th:debt} explains why a second architecture next to the first is needed to move between basins, and Section~\ref{th:kick} shows that a random step rarely gets there.
+
+\textbf{Idea.} The inactive part keeps learning, and the search switches its cones into the active circuit one at a time. If the circuit does worse after the switch, the cone goes back. The old active cone is not destroyed by the switch: it becomes inactive, stays in the genome and itself becomes a candidate for the next switch. In this way both versions take turns under selection, and the genome's nodes are all put to work.
+
+\textbf{Notation.} For a genome node $u$ (active or not), $\mathrm{col}(u) \in \{0,1\}^R$ is its column over all $R$ rows. $A$ is the set of active nodes, $I$ the set of inactive ones. The cone $\mathrm{cone}(u)$ is $u$ together with all nodes it depends on. The consumers of a signal $s$ are the nodes and outputs that have $s$ on their inputs.
+
+\textbf{Required signal value.} To compare candidates, for an active signal $s$ and each row $t$ we determine which value of $s$ is needed there. We force $s$ to 0 first, then to 1, with the rest of the circuit unchanged, and count the correct output bits in row $t$, denoted $k_0(t)$ and $k_1(t)$:
+\[
+  \rho_s(t) =
+  \begin{cases}
+    0, & k_0(t) > k_1(t),\\
+    1, & k_1(t) > k_0(t),\\
+    \ast, & k_0(t) = k_1(t).
+  \end{cases}
+\]
+The value $\ast$ means that in row $t$ the signal $s$ affects nothing. This is the same technique as in SOMO (Hodan, Mrazek, Vasicek, 2020), only applied to replacing a whole cone. Both passes are computed word-wise, like a normal evaluation.
+
+\textbf{Candidate score.} An inactive node $u$ with polarity $p \in \{0,1\}$ (inversion in AIG is free) is a candidate for the place of $s$ if $u$ stands in the genome before all consumers of $s$, so that no cycle is formed. Its distance to the required value is
+\[
+  \delta(u, p) = \big|\{\, t : \rho_s(t) \ne \ast,\ \mathrm{col}(u)_t \oplus p \ne \rho_s(t) \,\}\big|,
+\]
+and the cost $\Delta w(u)$ is the number of nodes that become active after the switch minus the number that become inactive. Both values are computed exactly before the switch.
+
+\textbf{Swap step.} Every $K$ generations the run makes one attempt:
+\begin{enumerate}[label=\arabic*.]
+  \item Choose an active signal $s$: an output with probability $\tfrac12$, otherwise a random active node.
+  \item Compute $\rho_s$ and, for all admissible inactive $(u, p)$, the values $\delta$ and $\Delta w$. Take the candidate with the smallest $\omega\,\delta + \Delta w$, as in the debt penalty (Section~\ref{th:debt}). If $\delta = 0$ and $\Delta w < 0$, this is a pure improvement.
+  \item Save the parent as $P_{\text{before}}$ and switch all consumers of $s$ to $u$ with polarity $p$.
+  \item Evaluate the new circuit $F'$. If $F' \succeq F$, the swap is accepted at once. Otherwise a trial begins.
+\end{enumerate}
+
+\textbf{Trial.} For $T$ generations the new cone has credit, as in the debt: offspring with a penalty of at most $\varphi(F') $ are accepted, and evolution meanwhile refines the circuit around the new cone. If a fitness $\succeq F$ is found within $T$ generations, the swap stays. If not, the parent returns to $P_{\text{before}}$. The return is instant, because the old cone has been in the genome the whole time. At most one trial runs in a run at a time, so swaps happen one by one. A run in debt or an epoch explorer makes no swaps, so that the mechanisms do not overlap.
+
+\textbf{How the inactive part learns.} Without extra pressure inactive nodes only drift, and there may be no close candidates. Therefore a fourth, weakest criterion is added to the fitness order, the shadow penalty:
+\[
+  \sigma = \sum_{j=1}^{m} \min_{u \in I,\ p} \Big( \omega\, \big|\mathrm{col}(u) \oplus p \oplus y_j\big| + |\mathrm{cone}(u) \cap I| \Big),
+\]
+where $y_j$ is the target column of output $j$. For each output the best inactive node is taken: how many rows it gets wrong and how many new nodes its cone costs. The order becomes $(c, w, s, \sigma)$, so $\sigma$ only breaks ties. The main fitness does not change, but among neutral offspring selection now picks the one whose inactive part is closer to the target. This way the inactive part learns to build a parallel solution while the active part sits on a plateau.
+
+\textbf{Computational cost.} For $\rho_s$ and $\sigma$ the inactive nodes also have to be evaluated, that is, all $N$ instead of the active ones. On POP8 this is about 5--6 times more work per evaluation. Therefore $\sigma$ is not computed every generation: only on a tie in $(c, w, s)$ between offspring and parent, and only once per $K_\sigma$ generations. Fast gate evaluation and incremental cone evaluation, which does not exist yet, will reduce this cost.
+
+\textbf{Parameters.} Proposed initial values:
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+parameter & meaning & value\\
+\midrule
+$K$ & generations between swap attempts & 2\,000\\
+$T$ & trial period & 20\,000\\
+$K_\sigma$ & generations between evaluations of $\sigma$ & 16\\
+$\omega$ & price of a wrong bit, as in the debt & 4\\
+$N$ & genome size & 256, test 512\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Relation to known methods.}
+\begin{itemize}
+  \item \emph{Cone crossover} (Kaufmann, Platzner) transplants a cone from another individual; here the cone is taken from the inactive part of the same individual, and the replacement is reversible.
+  \item \emph{SOMO} (Hodan, Mrazek, Vasicek, 2020) chooses an input source by the required value $\rho$; we use the same quantity to choose a whole cone.
+  \item \emph{Insertion and deletion} (Kalkreuth, 2019) turn individual nodes on and off, with no candidate choice and no term.
+  \item \emph{Diploidy with dominance} (Goldberg, Smith, 1987) keeps two versions of a gene and switches which one is active.
+  \item \emph{Innovation protection in NEAT} (Stanley, Miikkulainen, 2002) gives a new structure a few generations before competition; here that is the trial period $T$.
+  \item \emph{Semantic neutral drift} (Atkinson, Plump, Stepney, 2018) deliberately makes neutral steps with function-preserving rewritings; the shadow penalty $\sigma$ also steers neutral steps, but through the inactive part.
+\end{itemize}
+We have not found exactly this combination, that is, a reversible cone swap inside the genome plus selection of the inactive part by a shadow penalty, in the papers we have read. Before calling it new, a separate literature search is needed.
+
+\textbf{Limits.} The mechanism helps if a better cone for one signal can be grown next to the active circuit. If a better architecture requires replacing the cones of several outputs at once, like a CSA tree instead of two POP4 in POP8, one swap may not be enough: every partial swap makes the circuit worse. Then swapping several outputs together will help, when their shadow candidates share nodes. This is the second extension, if the first one works. One more limit: the shadow criterion can bloat the inactive part with copies of active nodes, because the node closest to $y_j$ is often just a copy of an already active one. So $\sigma$ should ignore candidates whose column coincides with the column of an active node.
+
+\textbf{Test plan.} First a measurement without changing the search: for the best POP8, DIV3 and ISQRT8 circuits, compute the distribution of the smallest $\omega\delta + \Delta w$ among inactive candidates for each active signal. If there are no close candidates, the swap will give nothing without the shadow penalty. Then the same seeds in four modes: no swap; swap without trial ($T = 0$); swap with trial; swap with trial and $\sigma$. The log records attempts, swaps accepted at once, accepted after trial, returns, and new best circuits that appeared during a trial.
+
+\subsection{Fan-out from the leader}\label{th:fanout}
+
+The mechanism is implemented in \texttt{main.c} (\texttt{ee\_fanout\_stage}, \texttt{ee\_fanout\_copy}) and \texttt{ee\_evolve.h} (\texttt{ee\_cone\_kick}). It is turned on by \texttt{EE\_FANOUT} (default 1); the parameters are set by \texttt{EE\_FANOUT\_ROUNDS} ($\tau_0 = 2$), \texttt{EE\_FANOUT\_LEADERS} ($L = 3$) and \texttt{EE\_FANOUT\_RHO} ($\rho = 0{,}10$). With \texttt{EE\_FANOUT = 0} the program behaves as it did before the fan-out.
+
+\textbf{Idea.} When the best circuit does not change for several rounds in a row, all runs circle around one local minimum: migration (still on at that time) copied the leader into the worst runs, and diversity vanished. The fan-out does the opposite: at the end of a round the leader is copied into all runs, but each copy except one is destroyed at a different place, in whole cones. So 31 copies start the next round from different points around the leader: these are shots from the minimum in different directions of the landscape. The copies stay close to the leader (about 90\,\% of nodes are shared), so the search explores neighbouring basins and does not start from scratch.
+
+\textbf{Status.} The paragraphs below, up to ``Fan-out before a solution'', describe the first version: a fan-out at the end of a round, driven by a round counter. It is now off (\texttt{EE\_FANOUT\_EVENT} $= 1$ replaces it with the event-driven fan-out at an epoch boundary, described later), but the cone destruction and leader rules are the same. In this subsection $\rho$ denotes the destruction share; the required input value from Section~\ref{th:directed} is not used here.
+
+\textbf{Trigger condition.} A counter $\tau$ of rounds in which the best correct circuit did not become cheaper. The fan-out turns on when $\tau \ge \tau_0$, and only after the task is solved. The first rounds go as now: solution and compression.
+
+\textbf{Leaders.} We take the $L$ best distinct correct circuits of the round (distinct in structure; \texttt{ee\_net\_same} checks equality). The runs are divided equally among the leaders. For each leader one copy stays unchanged, so that the fan-out never makes the best result of the round worse.
+
+\textbf{Cone destruction.} For a copy of a leader with $A$ active nodes:
+\begin{enumerate}[label=\arabic*.]
+  \item Choose a node $v$ whose input cone $\mathrm{cone}(v)$ (the nodes $v$ depends on, within the active circuit) has the size closest to $\rho A$, where $\rho$ is the destruction share. The candidates are all active nodes whose distance $\bigl|\,|\mathrm{cone}(v)| - \rho A\,\bigr|$ exceeds the smallest one by at most $\lceil \rho A / 4 \rceil$; $v$ is chosen among them at random, so different copies break different branches.
+  \item The cone boundary $\partial(v)$: signals entering the cone from outside (task inputs or nodes outside the cone).
+  \item Each node of the cone gets a new random function and new inputs, chosen among the boundary signals and the already rebuilt cone nodes with a lower address. This is the same way a kick rebuilds an island (Section~\ref{th:kick}), only the region is now a whole cone of one branch. In the kick it was a ball around random centres.
+  \item Nodes outside the cone do not change, so the rest of the circuit and all other outputs stay as in the leader.
+\end{enumerate}
+The cone was chosen because it corresponds to one logical branch: everything the signal $v$ is assembled from. Rebuilding a whole branch gives the search a chance to assemble it with another architecture, while random point changes mostly break the circuit without opening a new structure.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  >={Stealth[length=2mm]},
+  circ/.style={draw, rounded corners=3pt, minimum width=26mm, minimum height=13mm, fill=boxbg},
+  cone/.style={fill=red!45, draw=red!60!black, opacity=0.85}
+]
+\node[circ, fill=accent!15, draw=accent!80!black, minimum width=30mm, minimum height=20mm] (L) at (0,0) {};
+\node[font=\small\bfseries, anchor=north] at (L.north) {leader};
+\foreach \y/\n in {0.45/0, 0/1, -0.45/2} \draw[->] (1.5,\y) -- (1.85,\y) node[right, font=\scriptsize] {$y_\n$};
+\node[font=\scriptsize, align=center] at (0,-0.25) {correct,\\cheapest};
+\foreach \i/\yy in {0/2.4, 1/0.8, 2/-0.8, 3/-2.4}
+{
+  \node[circ] (C\i) at (6.4,\yy) {};
+  \draw[->, black!60] ($(L.east)+(0.9,0)$) -- (C\i.west);
+  \foreach \y/\n in {0.3/0, 0/1, -0.3/2} \draw[->, black!50] ($(C\i.east)+(0,\y)$) -- ++(0.3,0);
+}
+\node[font=\scriptsize, align=center] at (C0) {unchanged copy};
+\fill[cone] ($(C1.center)+(0.95,0.3)$) -- ($(C1.center)+(-0.3,0.6)$) -- ($(C1.center)+(-0.3,-0.05)$) -- cycle;
+\fill[cone] ($(C2.center)+(0.95,-0.3)$) -- ($(C2.center)+(-0.6,0.15)$) -- ($(C2.center)+(-0.6,-0.6)$) -- cycle;
+\fill[cone] ($(C3.center)+(0.4,0.0)$) -- ($(C3.center)+(-1.0,0.45)$) -- ($(C3.center)+(-1.0,-0.4)$) -- cycle;
+\node[font=\scriptsize, anchor=west, align=left] at (8.2,2.4) {the best cost cannot get worse;\\in the event-driven fan-out\\the leader run itself plays this role};
+\node[font=\scriptsize, anchor=west, align=left] at (8.2,0.8) {destroyed the cone\\of output $y_0$};
+\node[font=\scriptsize, anchor=west, align=left] at (8.2,-0.8) {destroyed the cone\\of output $y_2$};
+\node[font=\scriptsize, anchor=west, align=left] at (8.2,-2.4) {destroyed a deeper\\shared branch};
+\end{tikzpicture}
+\caption{Fan-out from the leader. The leader stays in place, some of the runs get its copy, and in each copy a different cone is destroyed (red triangle: node $v$ on the right and everything it is assembled from on the left). The rest of the circuit is identical to the leader, so the copies start from different points near it.}
+\label{th:fig-fanout}
+\end{figure}
+
+\textbf{After the fan-out.} The destroyed copies are wrong. From there the existing mechanisms take over: free cost before a solution (Section~\ref{th:fitness}), debt (Section~\ref{th:debt}), the SAT patch and window replacement. The next round is evaluated as usual. At the moment of the fan-out $\tau$ is reset to zero. If the best circuit has not become cheaper within $\tau_0$ rounds after the fan-out, $\rho$ is multiplied by 1.5 (at most 0.3), and the next fan-out, which happens after another $\tau_0$ rounds without improvement, breaks larger cones. Modules for rebuilding are chosen taking into account the hiding of the next round (Section~\ref{th:dropout}), and with \texttt{EE\_COMPRESS\_CYCLES} only the primitive is used, because the seed must stay flat there.
+
+\textbf{Relation to known methods.} This is a restart from an elite with a large structured perturbation, that is, iterated local search (Lourenço et al., 2003) at the population level. Close in spirit are the \emph{go with the winners} algorithms (Aldous, Vazirani, 1994), where copies of the best particles replace the rest, and the kicks of our Section~\ref{th:kick}. The difference from the kick: the kick acts on a single run during a stage, the fan-out acts synchronously on all runs between rounds and with different branches in each copy.
+
+\textbf{Parameters.}
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+parameter & meaning & value\\
+\midrule
+$\tau_0$ & rounds without improvement before a fan-out & 2\\
+$L$ & number of leaders & 3\\
+$\rho$ & share of active nodes in the cone & 0{,}10\\
+unchanged copies & per leader & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Test plan.} ex60 and POP8 after a solution: the same run with and without fan-out, the same seeds; compare the best cost 2 and 4 rounds after the first fan-out.
+
+\textbf{Fan-out before a solution.} Implemented, switch \texttt{EE\_UNSOLVED\_FANOUT} $= 1$. Code: \texttt{ee\_unsolved\_fanout} in \texttt{main.c}, \texttt{ee\_evolver\_fanout} and \texttt{ee\_output\_cone\_kick} in \texttt{ee\_evolve.h}. Parameters: stagnation \texttt{EE\_UNSOLVED\_STALL} $= 10^5$ generations and cone size \texttt{EE\_UNSOLVED\_CONE} $= 8$. The mechanism acts only in the gate stage, because per-output errors exist only there; the module stage does not have it. The leaders themselves are not replaced, and a copy gets protection from migration for \texttt{EE\_MIGRATE\_GUARD} epochs. While the task is unsolved, the fan-out acts at the level of individual runs. A run counts as stuck if its accuracy $c$ has not grown for $S_{\mathrm{f}} = 10^5$ generations. At an epoch boundary each stuck unsolved run is replaced by a copy of one of the $L = 3$ most accurate runs of the stage (by $c$, then by cost), with the leaders assigned to the stuck runs in turn. In the copy a cone of about 8 gates is destroyed, chosen inside the input cone of one of the outputs that have errors: that is where the structure has to change. Destruction touches only \emph{active} nodes: the inactive part of the genome stays as it was, so the neutral drift accumulated by the leader is not lost. Repair is done by the directed mutation (Section~\ref{th:directed}), which in the 50/50 mode is given to two of the four offspring in every generation: the copy descends greedily from the new point, and different cones in different copies give different directions. This combines both parts of iterated local search: greedy descent and frequent structured perturbation. The mechanism differs from the kick (Section~\ref{th:kick}) in three ways: the starting point is the most accurate run of the stage (in the kick it is the run's own best circuit); the destruction is concentrated near the wrong outputs; and it acts on all stuck runs (the kick acted only on the epoch explorers).
+
+\textbf{Repair after destruction (partly implemented).} The fan-out now works on the flat circuit (\texttt{EE\_FANOUT\_FLAT} $= 1$): $\rho$ is counted in AND gates, the cone is limited to 8 gates (\texttt{EE\_FANOUT\_CONE}), it lies in the input cone of one output, and if the exclusive part of that output has at least the required number of nodes, then only in that part. Each destroyed copy is immediately repaired by the SAT patch (\texttt{EE\_FANOUT\_REPAIR}, in parallel, 10~s for all copies, \texttt{EE\_FANOUT\_REPAIR\_SECONDS}). At first the limit was 60~s, but in those 60~s the patch repaired only 20--25\,\% of copies, and evolution restored the rest by itself within 1--2 epochs. Exact synthesis of the cone with the old structure forbidden has not been done yet. Copies that remain wrong stay as seeds of the next round (\texttt{EE\_KEEP\_BROKEN}), migration leaves them alone for \texttt{EE\_MIGRATE\_GUARD} epochs, and in the SAT stage they go into phase B. Growth of $\rho$ after a fan-out without gain is off (\texttt{EE\_FANOUT\_GROWTH} $= 0$), because repair turned out to be the bottleneck. On ex60 two fan-outs gave no improvement: after destroying a cone of 3--5 blocks, only 5--13 copies out of 32 became correct by the end of the round, and the SAT stage spent all its time patching broken copies. Iterated local search (Lourenço et al., 2003) requires a perturbation large enough to leave the basin, but not so large that quality is lost; for a circuit with several different outputs a cone of 10\,\% turned out to be too large. The answer from large neighborhood search (Shaw, 1998; Pisinger, Ropke, 2010): destroy and immediately \emph{repair by optimisation}. For circuits this is the same principle as in SLIM (Kulikov et al., 2022) and our window replacement. Repair of a copy:
+\begin{enumerate}[label=\arabic*.]
+  \item The cone $\mathrm{cone}(v)$ is chosen only inside the input cone of one output, and preferably in its exclusive part (nodes that only this output depends on), so as not to touch the logic of other outputs.
+  \item The boundary $\partial(v)$ and the roots of the cone (its nodes used from outside) define a subproblem: the function of the roots in terms of the boundary signals on the rows that actually occur, with don't-care values for other boundary combinations.
+  \item If $|\partial(v)| \le 8$ and the cone has at most 8 nodes, the subproblem is solved by exact SAT synthesis, like a window, but with an extra constraint that forbids repeating the old structure (for example, forbidding one of its nodes). Otherwise, by a short evolutionary run on this subproblem alone, stopping at the first correct solution.
+  \item The repaired cone is substituted into the copy. The copy stays correct and has a different structure of one branch.
+\end{enumerate}
+Then each copy starts the next round correct, and the search immediately minimises cost from the new point, without a repair round.
+
+\textbf{When and how hard to scatter (implemented, \texttt{EE\_FANOUT\_EVENT} $= 1$; the random variants were an experiment and have been removed).} Runs showed that breakthroughs mostly appear right after a fan-out: ISQRT8 39~$\to$~36~$\to$~34 and MUL3 34~$\to$~33~$\to$~32~$\to$~31, each step after a fan-out. Between fan-outs the search either squeezes out 1 gate or stands still. So it matters when exactly the fan-out turns on and how hard it destroys. To avoid guessing these parameters, during the experiment each fan-out chose them at random and wrote the result to a log; the parameters were fixed from these statistics (summary below).
+
+\emph{Trigger on stagnation after recovery.} The round clock is coarse (a round lasts 1.5--6~min and consists of different stages), so the fan-out is triggered by an event. First we wait for recovery: at least a share $q_{\mathrm{rec}}$ of the previous fan-out's copies are correct again. Then we count stagnation: the best cost of the stage has not improved for $S_{\mathrm{fan}}$ epochs. The fan-out fires at an epoch boundary when both conditions hold, without waiting for the end of the round.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, >={Stealth[length=2mm]}]
+\def\ex{1.05}
+\draw[->] (0,0) -- (14*\ex+0.4,0) node[right, font=\footnotesize] {epochs};
+\foreach \e in {0,...,14} { \draw (\e*\ex,0.08) -- (\e*\ex,-0.08); \node[below, font=\scriptsize] at (\e*\ex,-0.08) {\e}; }
+\fill[black!12] (0,0.25) rectangle (4*\ex,0.75);
+\node[font=\scriptsize] at (2*\ex,0.5) {stagnation $S_{\mathrm{fan}} = 4$};
+\draw[very thick, red!70!black] (4*\ex,-0.1) -- (4*\ex,1.9);
+\node[font=\scriptsize, red!70!black, align=center, anchor=south] at (4*\ex,1.9) {fan-out 1\\copies, destruction,\\SAT patch};
+\fill[orange!25] (4*\ex,0.25) rectangle (5*\ex,0.75);
+\node[font=\scriptsize, align=left, anchor=south west] at (4*\ex+0.08,0.8) {recovery:\\$\ge 75\,\%$ of copies correct};
+\fill[black!12] (5*\ex,0.25) rectangle (9*\ex,0.75);
+\node[font=\scriptsize] at (7*\ex,0.5) {stagnation $S_{\mathrm{fan}} = 4$};
+\draw[very thick, red!70!black] (9*\ex,-0.1) -- (9*\ex,1.9);
+\node[font=\scriptsize, red!70!black, align=center, anchor=south] at (9*\ex,1.9) {fan-out 2};
+\fill[orange!25] (9*\ex,0.25) rectangle (13*\ex,0.75);
+\node[font=\scriptsize, align=center] at (11*\ex,1.1) {copies did not recover;\\wait at most 4 epochs};
+\fill[black!12] (13*\ex,0.25) rectangle (14*\ex,0.75);
+\foreach \e/\t in {5/{$b_1$}, 6/{$b_2$}, 8/{$b_4$}}
+  \node[font=\scriptsize, accent!70!black] at (\e*\ex,-0.75) {\t};
+\draw[accent!70!black, decorate, decoration={brace, amplitude=3pt, mirror}] (4*\ex,-1.0) -- node[below=3pt, font=\scriptsize] {log horizon of fan-out 1: 4 epochs} (8*\ex,-1.0);
+\node[font=\scriptsize, accent!70!black, align=center] at (12.5*\ex,-1.2) {$b_k$: best cost of the stage\\$k$ epochs after the fan-out};
+\end{tikzpicture}
+\caption{Illustrative timeline of two event-driven fan-outs. Fan-out 1 fires after four epochs of stagnation; the patch and evolution restore the copies within one epoch, and a new stagnation count begins, again $S_{\mathrm{fan}} = 4$ epochs. Fan-out 2 has a worse repair: the copies stay wrong, and after \texttt{EE\_FANOUT\_PATIENCE} $= 4$ epochs the stagnation count starts without recovery. For each fan-out the log records $b_1$, $b_2$, $b_4$ and a breakthrough if the best cost over this period is strictly lower than the cost before the fan-out.}
+\label{th:fig-fanout-time}
+\end{figure}
+
+\begin{example}[: what happens with one fan-out]
+\begin{enumerate}[label=\arabic*.]
+  \item \emph{Stagnation.} The numbers are illustrative. The best correct circuit of the stage has 31 AND and has not become cheaper for four epochs in a row, and the copies of the previous fan-out are already correct.
+  \item \emph{Firing.} At an epoch boundary 3 leaders are chosen: the best correct runs with different circuits. The leaders do not change. A third of the other runs, the worst by fitness, receive copies of the leaders in turn, and in each copy a different cone of about 8 AND is destroyed.
+  \item \emph{Patch.} The SAT patch repairs the broken copies in parallel, for at most 10~s in total. It takes only copies that lack at most $\max(c_{\max}/8,\ 256)$ correct bits. Some copies are correct again at once, the others start wrong.
+  \item \emph{Recovery.} Evolution brings the remaining copies to correctness. When at least 75\,\% are correct, a new stagnation count begins.
+  \item \emph{Result.} If within 4 epochs some copy found a circuit cheaper than 31 AND, the log has \texttt{breakthrough} $= 1$.
+\end{enumerate}
+\end{example}
+
+\emph{Variants (experiment, removed from the code).} During the experiment each fan-out chose its parameters at random from a small grid:
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+parameter & values & meaning\\
+\midrule
+cone size & 8, 12, 16, 24 gates & destruction strength\\
+control & with probability 0{,}25 & copies without destruction\\
+share of runs & 1/3, 2/3, all & how many copies to scatter; the rest squeeze the leaders\\
+leaders & 1, 3 & from how many distinct circuits to scatter\\
+stagnation $S_{\mathrm{fan}}$ & 1, 2, 4 epochs & how long to wait after recovery\\
+\bottomrule
+\end{tabular}
+\end{center}
+At first the cone size grid was 4, 8, 16, but a 4-gate cone barely perturbed the circuit, so the grid was shifted up to 8, 12, 16 and 24.
+
+\textbf{Summary of the experiment (12.2026, variants removed).} The first log (66 fan-outs) was not fit for conclusions: the variant generator started from the same seed for each task, so the parameters coincided with the fan-out number, and all 7 breakthroughs fell on the first fan-out of a task. After the generator was fixed, the second log (64 fan-outs on DIV3, ex00, ex03, ex92) showed the same main thing: the first fan-out of a task gives breakthroughs in 70\,\% of cases, because the circuit is not yet squeezed at that point, and later ones only in 5\,\%. Among the later fan-outs the best-looking were cone 8 (1 breakthrough of 6, none of 17 with 16 and 24), 3 leaders (2 of 22 against 0 of 17 with one) and a stagnation of 4 epochs (2 of 11 against 0 of 28 with 1 and 2). There are few breakthroughs, so these numbers are only a guide. The share of 1/3 of runs was chosen so that most runs keep their own lines. The control variant (copies of the leader without destruction) turned out harmful: with the ``all runs'' share it turned into full migration. On ex03 it wrote the leader's 24 AND circuit into all 32 runs in one epoch; on ex92 it erased diversity before the destruction, after which all 31 broken copies slid into the same 13 AND approximation. Therefore both the random variants and the control were removed from the code, and the parameters were fixed: cone of 8 gates, a third of the runs, 3 leaders, $S_{\mathrm{fan}} = 4$ epochs.
+
+\emph{Fan-out log.} For each fan-out one row is written: task, round and generation, fan-out parameters (now fixed; the columns remain from the experiment with variants), cost of the best circuit before the fan-out, number of copies repaired by the patch at once, number of generations to recovery (share $q_{\mathrm{rec}}$ of correct copies), best cost 1, 2 and 4 epochs after the fan-out, and whether there was a breakthrough (a cost strictly lower than the best before the fan-out). The log is written to a CSV file shared by all runs, so the statistics accumulate across tasks.
+
+\emph{Analysis.} During the experiment the breakthrough probability and the mean gain were estimated for each value of each parameter separately, and the summary above rests on this analysis. With fixed parameters the log keeps accumulating the share of breakthroughs after the first and later fan-outs, which future changes to the fan-out can be compared against.
+
+\emph{Implementation.} The code is in the functions \texttt{ee\_fanout\_event}, \texttt{ee\_fanout\_fire} and \texttt{ee\_fanout\_write} of the file \texttt{main.c}. The script \texttt{tools/ee\_fanout\_stats.py} analyses the log. Switches:
+\begin{itemize}
+  \item \texttt{EE\_FANOUT\_EVENT} $= 1$: event trigger at an epoch boundary of the gate stage. The end-of-round fan-out is then off, so that every fan-out gets into the log and has the same result measure. With 0 the old round-based trigger works.
+  \item The parameters are fixed. Cone size \texttt{EE\_FANOUT\_CONE} $= 8$ gates. Share of copies \texttt{EE\_FANOUT\_THIRDS} $= 1$, that is, a third of the non-leader runs, rounded up. Number of leaders \texttt{EE\_FANOUT\_LEADERS} $= 3$. Stagnation \texttt{EE\_FANOUT\_STALL} $= 4$ epochs, for the first fan-out of a task as well. The patch takes copies that lack at most $\max(c_{\max}/8,\ 256)$ correct bits (\texttt{ee\_patch\_reach}).
+  \item \texttt{EE\_FANOUT\_PATIENCE} $= 4$: the largest number of epochs to wait for recovery; without this limit the fan-out was blocked forever when copies went into debt and stayed wrong (on ex60 rounds 3--4 passed without a fan-out), \texttt{EE\_FANOUT\_RECOVER} $= 0{,}75$ ($q_{\mathrm{rec}}$), \texttt{EE\_FANOUT\_LOG} $=$ \texttt{assets/fanout\_log3.csv}.
+\end{itemize}
+Recovery means that the best circuit of a copy is correct again. Stagnation is counted in epochs of gate stages and carries over between rounds: if a stage ended earlier, the count continues in the next one. The fan-out does not fire while the stage has no verified correct run, nor after the last epoch of a stage. The leaders stay unchanged, so the best cost of the stage does not get worse. The worst runs become copies; the destroyed circuit becomes the copy's best circuit, and the run then follows its own line. The module stage has no event-driven fan-out: it has no flat circuit and no patch.
+
+Log columns: \texttt{task}, \texttt{salt}, \texttt{index} (fan-out number), \texttt{round}, \texttt{generation}, \texttt{epoch}, \texttt{cone}, \texttt{cone\_mean} (actual mean cone), \texttt{fraction}, \texttt{leaders}, \texttt{leaders\_found}, \texttt{stall} ($S_{\mathrm{fan}}$ after which this fan-out fired), \texttt{stall\_next}; \texttt{leader\_costs} (separated by semicolons), \texttt{best\_before}, \texttt{copies}, \texttt{repaired} (correct copies right after the patch); \texttt{recover\_epochs} and \texttt{recover\_generations} (to the share $q_{\mathrm{rec}}$ of correct copies); \texttt{best\_1}, \texttt{best\_2}, \texttt{best\_4} (best cost of the stage 1, 2 and 4 epochs later), \texttt{best\_min}, \texttt{breakthrough} (1 if \texttt{best\_min} is strictly lower than \texttt{best\_before}); \texttt{fan\_seconds} (destruction and patch) and \texttt{wall\_seconds} (from the fan-out to the 4-epoch horizon). The record is held in memory until 4 epochs have passed and the copies have recovered, or until the end of the stage; unknown values stay empty.
+

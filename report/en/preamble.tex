@@ -1,0 +1,74 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,margin=17mm]{geometry}
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{CMU Serif}
+\setsansfont{CMU Sans Serif}
+\setmonofont{CMU Typewriter Text}
+\setmathfont{Latin Modern Math}
+\setmathfont{cmunrm.otf}[range={up/{Latin,latin,num}}]
+\setmathfont{cmunti.otf}[range={it/{Latin,latin}}]
+\setmathrm{CMU Serif}
+\usepackage[ukrainian,english]{babel}
+\usepackage{microtype}
+\usepackage{booktabs,array}
+\usepackage{enumitem}
+\usepackage[table]{xcolor}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{accent}{HTML}{3A8D5D}
+\definecolor{boxbg}{HTML}{F4F8F5}
+\definecolor{codebg}{HTML}{F4F3F0}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{nosep,leftmargin=*,itemsep=2pt,topsep=2pt}
+\renewcommand{\arraystretch}{1.15}
+
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.6em}{}[\vspace{-2pt}{\color{accent}\titlerule[1.2pt]}]
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{12pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt}{2pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\small\thepage}
+
+\usepackage[most]{tcolorbox}
+\newtcolorbox{note}{breakable,colback=boxbg,colframe=accent!60,boxrule=0.5pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small,skip=4pt}
+\graphicspath{{figures/}}
+
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shapes.geometric,decorations.pathreplacing}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\newtcolorbox{example}[1][]{breakable,colback=white,colframe=black!25,boxrule=0.5pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,title={\small\bfseries Example#1},coltitle=black,colbacktitle=black!6,fonttitle=\small\bfseries}
+
+\usepackage[public]{zeroknots_brand}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=none,
+  xleftmargin=0.6em,
+  xrightmargin=0.6em,
+  aboveskip=0.8em,
+  belowskip=0.8em,
+  columns=fullflexible,
+  keepspaces=true,
+  tabsize=4,
+}
+
+\newcommand{\hex}[1]{\texttt{0x#1}}
+\newcommand{\popcount}{\operatorname{popcount}}
+

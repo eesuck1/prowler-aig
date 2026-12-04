@@ -1,1 +1,0 @@
-exit 0, rounds 4, best 60, 2181 s

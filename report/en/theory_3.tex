@@ -1,0 +1,1271 @@
+\section{Parallel runs}\label{th:parallel}
+
+\subsection{Runs, threads, epochs}
+
+A stage consists of $r = 32$ independent runs. Each run is a separate $(1+4)$ strategy with its own random number generator and its own seed, which depends on the round, the run index and the stage. The runs execute on a pool of 16 threads, so there are twice as many runs as cores. Hrbacek and Sekanina (2014) showed that more islands at the same computational cost give better circuits; until 12.2026 there were 16 runs. The number of epoch explorers was raised to 8, but while kicks are disabled (\texttt{EE\_KICK\_C} $= 0$, Section~\ref{th:kick}), the code sets it to 0. A stage of $G_{\text{st}}$ generations is split into epochs of $E = 200\,000$ generations. At an epoch boundary the CEGIS check, the event fan-out and the fan-out until solved are executed; migration between epochs is currently disabled (Section~\ref{th:migration}).
+
+\textbf{How it works in the code.} The function \texttt{ee\_run\_stage} runs a stage epoch by epoch. At the start of an epoch all 32 runs are put into a shared queue. Each of the 16 threads takes the next run from the queue, runs it for $E$ generations and takes the next one. When the queue is empty and all threads have finished, the epoch is complete (Fig.~\ref{th:fig:threads}). The main thread then performs the epoch boundary actions itself. Only at this point does it see all 32 runs together and can move circuits between them. Within an epoch the runs know nothing about each other, so the result does not depend on which thread took which run.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \y/\t in {0/thread 1,-0.55/thread 2,-1.1/thread 3,-1.95/thread 16}
+    \node[font=\scriptsize,anchor=east] at (-0.1,\y) {\t};
+  \node[font=\scriptsize] at (-0.7,-1.47) {$\vdots$};
+  \node[font=\scriptsize] at (3,-1.47) {$\vdots$};
+  \node[font=\scriptsize] at (10,-1.47) {$\vdots$};
+  \foreach \a/\b/\y/\n in {0/2.8/0/0, 2.8/5.5/0/17, 0/3.1/-0.55/1, 3.1/5.9/-0.55/19, 0/2.6/-1.1/2, 2.6/5.3/-1.1/16, 0/2.9/-1.95/15, 2.9/5.6/-1.95/18,
+                          7.1/9.8/0/0, 9.8/12.6/0/18, 7.1/10.0/-0.55/1, 10.0/12.4/-0.55/19, 7.1/9.6/-1.1/2, 9.6/12.7/-1.1/16, 7.1/9.7/-1.95/15, 9.7/12.3/-1.95/17}
+  {
+    \draw[fill=accent!15,draw=accent!70!black] (\a,\y-0.17) rectangle (\b,\y+0.17);
+    \node[font=\scriptsize] at ({(\a+\b)/2},\y) {run \n};
+  }
+  \fill[black!8] (6.05,-2.25) rectangle (6.95,0.35);
+  \node[font=\scriptsize,align=center] at (6.5,-0.95) {epoch\\boundary:\\CEGIS,\\fan-out};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (0,0.3) -- (5.9,0.3) node[midway,above=4pt,font=\scriptsize] {epoch 1: each of the 32 runs does $200\,000$ generations};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (7.1,0.3) -- (12.7,0.3) node[midway,above=4pt,font=\scriptsize] {epoch 2};
+  \draw[->,black!60] (0,-2.45) -- (13.1,-2.45) node[right,font=\scriptsize] {time};
+\end{tikzpicture}
+\caption{Scheduling of 32 runs on 16 threads. The thread that becomes free first takes the next run from the queue, so in the second half of the epoch the run numbers follow the order in which threads become free. At the epoch boundary all threads wait and only the main thread works.}
+\label{th:fig:threads}
+\end{figure}
+
+The number of epochs in a stage depends only on its generation budget (Fig.~\ref{th:fig:epochs}). The module stage has two epochs, the gate stage 25. A decomposition subtask (Section~\ref{th:decompose}) with a budget of $2 \cdot 10^6$ has 10 epochs, and with a budget of $125\,000$ a single incomplete one.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=5.2mm,y=1cm]
+  \node[anchor=east,font=\small] at (-0.3,0) {module stage};
+  \foreach \i in {0,1} \draw[fill=accent!30] (\i,-0.2) rectangle (\i+1,0.2);
+  \node[anchor=west,font=\scriptsize] at (2.3,0) {$2 \times 200\,000 = 4 \cdot 10^5$ generations, 1 epoch boundary inside};
+  \node[anchor=east,font=\small] at (-0.3,-0.9) {gate stage};
+  \foreach \i in {0,...,24} \draw[fill=accent!12] (\i,-1.1) rectangle (\i+1,-0.7);
+  \foreach \i in {1,...,24} \fill[accent!70!black] (\i,-0.68) -- ++(-0.22,0.22) -- ++(0.44,0) -- cycle;
+  \foreach \i/\l in {0/0,5/$10^6$,10/$2 \cdot 10^6$,15/$3 \cdot 10^6$,20/$4 \cdot 10^6$,25/$5 \cdot 10^6$}
+    \node[font=\scriptsize,below] at (\i,-1.1) {\l};
+  \fill[accent!70!black] (0.1,-1.75) -- ++(0.44,0) -- ++(-0.22,-0.22) -- cycle;
+  \node[font=\scriptsize,anchor=west] at (0.7,-1.85) {epoch boundary: CEGIS, event fan-out, fan-out until solved (24 boundaries inside the stage)};
+\end{tikzpicture}
+\caption{Stages of a round in epochs. Each cell is one epoch of $200\,000$ generations in each of the 32 runs.}
+\label{th:fig:epochs}
+\end{figure}
+
+The order of actions at an epoch boundary is taken from \texttt{ee\_run\_stage} (Table~\ref{th:tab:epoch}). Some actions are currently disabled by constants, but the code remains, so they are listed too.
+
+\begin{table}[htb]
+\centering
+\small
+\begin{tabular}{@{}rp{55mm}p{38mm}p{50mm}@{}}
+\toprule
+& action & when & current state\\
+\midrule
+0 & CEGIS check of candidates (Section~\ref{th:cegis}) & once before the first epoch & active on tasks with row sampling\\
+1 & stage stop: known minimum reached; first solution found in the decomposition stage & at the start of each epoch & active\\
+2 & choice of epoch explorers & at the start of an epoch & 0 explorers, because kicks are disabled\\
+3 & 32 runs of $E$ generations on 16 threads & the epoch itself & active\\
+4 & progress check (accuracy or cost) & after the epoch & updates the stagnation counter\\
+5 & CEGIS check & after the epoch & as in step 0\\
+6 & event fan-out (Section~\ref{th:fanout}) & after the epoch, gate stage & active (\texttt{EE\_FANOUT\_EVENT} $= 1$)\\
+7 & early stopping (Section~\ref{th:patience}) & after the epoch & disabled (\texttt{EE\_PATIENCE} $= 0$)\\
+8 & fan-out until solved & if no run is solved and the epoch is not the last & active (\texttt{EE\_UNSOLVED\_FANOUT} $= 1$)\\
+9 & migration (Section~\ref{th:migration}) & if the epoch is not the last & disabled (\texttt{EE\_MIGRANTS} $= 0$)\\
+\bottomrule
+\end{tabular}
+\caption{What happens at an epoch boundary, in execution order.}
+\label{th:tab:epoch}
+\end{table}
+
+\subsection{Migration}\label{th:migration}
+
+\textbf{State.} Migration is currently disabled: \texttt{EE\_MIGRANTS} $= 0$, and \texttt{EE\_GATE\_NO\_MIGRATE} $= 1$ separately forbids it in the gate stage. Its role has been taken over by fan-out (Section~\ref{th:fanout}): fan-out also spreads the best circuits across runs, but each copy gets its own destruction, so the runs start from different points. Migration did the opposite, and within a few epochs most runs became copies of one leader. The code remains, and below is how it works for $K > 0$.
+
+\begin{enumerate}[label=\arabic*.]
+  \item Sort the runs by $F$ from best to worst.
+  \item For $k = 0, \dots, K' - 1$, where $K' = \min(K, \lfloor r/2 \rfloor)$ and $K = 2$: the donor is the $k$-th best, the target is the $k$-th worst.
+  \item If the target is already solved ($c = c_{\max}$), skip it.
+  \item If the donor is not strictly better than the target, skip.
+  \item Otherwise copy the donor's best individual $B$ into the target and destroy islands in the copy with $p_0 = 0{,}05$ (Section~\ref{th:kick}). The target's lineage becomes the donor's lineage.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=7mm,y=1cm,>={Stealth[length=5pt]}]
+  \foreach \i in {0,...,15}
+  {
+    \pgfmathsetmacro{\shade}{int(60 - 3.5*\i)}
+    \draw[fill=accent!\shade] (\i,0) rectangle (\i+0.85,0.5);
+  }
+  \node[font=\scriptsize] at (0.43,0.25) {1};
+  \node[font=\scriptsize] at (1.43,0.25) {2};
+  \node[font=\scriptsize] at (14.43,0.25) {15};
+  \node[font=\scriptsize] at (15.43,0.25) {16};
+  \node[font=\scriptsize,anchor=east] at (-0.2,0.25) {better};
+  \node[font=\scriptsize,anchor=west] at (16,0.25) {worse};
+  \draw[->,accent!70!black,thick] (0.43,0.55) to[out=22,in=158] node[pos=0.5,above,font=\scriptsize] {$k = 0$: copy with destruction} (15.43,0.55);
+  \draw[->,accent!70!black] (1.43,0.55) to[out=14,in=166] node[pos=0.5,above,font=\scriptsize] {$k = 1$} (14.43,0.55);
+\end{tikzpicture}
+\caption{Migration with $K = 2$ on 16 runs sorted by $F$: the best replaces the worst, the second replaces the second to last. Currently disabled.}
+\label{th:fig:migration}
+\end{figure}
+
+Solved runs are never replaced. Two solutions can have different structure at the same cost, and copying one of them would narrow the search in the optimisation phase, where structural diversity matters most.
+
+\textbf{Claim} (bound on diversity loss). Let each run carry a lineage label $\ell$ (at the start $\ell = $ the run index), and let $M_t$ be the number of distinct labels after epoch $t$. Then
+\[
+  M_{t+1} \ge M_t - K.
+\]
+\emph{Proof.} Evolution within an epoch does not change labels. Migration overwrites the labels of at most $K' \le K$ targets, and each overwritten target removes at most one label. \hfill\rule{0.7ex}{0.7ex}
+
+A gate stage of $10^6$ generations had 5 epochs and 4 migrations, so with $K = 2$ and 16 runs at least 8 of 16 lineages remained. A module stage of $4 \cdot 10^5$ generations has 2 epochs and one migration. Solved runs always keep their lineages.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+after migration & 0 & 1 & 2 & 3 & 4\\
+\midrule
+minimum number of lineages out of 16 & 16 & 14 & 12 & 10 & 8\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+This is an island model with a complete topology and a ``best replaces worst'' policy. Ruciński, Izzo and Biscani (2010) compared 14 migration topologies and found that the best topology depends on the underlying algorithm: for differential evolution, topologies with fast spread of solutions (the complete graph) were among the worse ones, while for simulated annealing with an adaptive neighbourhood they were among the better ones. Here the spread rate is limited in another way: only $K = 2$ replacements per epoch of $2 \cdot 10^5$ generations, and solved runs may not be replaced.
+
+\subsection{Early stage stopping}\label{th:patience}
+
+\textbf{State.} Currently disabled: \texttt{EE\_PATIENCE} $= 0$. The event fan-out (Section~\ref{th:fanout}) fires at an epoch boundary after stagnation and waits several epochs for the copies to recover. Early stopping cut the stage off exactly at that moment, and the fan-out had no time either to fire or to produce a result. Below is how it works for $P > 0$.
+
+A stage has an upper limit of $G_{\text{st}}$ generations, but ends earlier if the search is stuck. After each epoch, before migration, the best individual of each run is compared with the one it had at the start of the epoch. An epoch makes progress if at least one run gained more correct bits, or the same accuracy at a lower cost. The stage stops when $P = 2$ consecutive epochs pass without progress.
+
+\begin{example}[: stagnation counter with $P = 2$]
+\centering
+\small
+\begin{tabular}{@{}cllcl@{}}
+\toprule
+epoch & best run at the end of the epoch & progress & stagnation & action\\
+\midrule
+1 & 4090 of 4096 bits, 70 AND & yes & 0 & continue\\
+2 & 4096 of 4096, 75 AND & yes (more bits) & 0 & continue\\
+3 & 4096 of 4096, 72 AND & yes (lower cost) & 0 & continue\\
+4 & 4096 of 4096, 72 AND, fewer nodes & no & 1 & continue\\
+5 & no change & no & 2 & stop stage\\
+\bottomrule
+\end{tabular}
+
+\raggedright The numbers are illustrative. Epoch 4 has no progress even though the number of active nodes decreased: this criterion is deliberately ignored.
+\end{example}
+
+The comparison is made before migration, because migration copies a better circuit into a worse run, and this would look like an improvement of that run although nobody found a new circuit. The third ordering criterion, the number of active nodes, is not part of progress: it changes through neutral drift and would keep a stuck stage alive.
+
+The motivation is the same as for early stopping in neural network training: if a stage no longer improves, the remaining generations are better spent on a new round, where mining, rewriting and local SAT give the search a fresh start. For this reason the number of rounds was raised to 12: a stuck round is now short, and a round with progress runs up to the limit $G_{\text{st}}$. In the two-epoch module stage early stopping does not fire, because the stage ends by itself after the second epoch.
+
+\textbf{Known minimum.} For tasks whose minimum has been proved by SAT (FA 7, SUB1 7, MUL2 8, DIV2 11, POP2 3, MUX2 3, MUX4 9 in AIG; FA 9, MUL2 13, DIV2 15 in NAND), it is stored in the task. The stage stops as soon as at least one run has a correct circuit of that cost; the local SAT stage is skipped, because every window of an optimal circuit leads to the most expensive UNSAT proof; the task ends after this round. The \emph{skip task} button on the panel does the same manually. Unlike early stopping, this check is always active (step 1 in Table~\ref{th:tab:epoch}).
+
+\subsection{Module hiding (dropout)}\label{th:dropout}
+
+In the module stage each run sees its own random part of the library: each module with cost above 1 is hidden with probability $q = 0{,}5$, independently for each run and each round. The primitive, the wire modules (cost 0) and the one-bit gates (cost 1) always remain. A hidden module has selection weight 0 (Section~\ref{th:weights}), so mutation does not place it; if a run starts from a random genome, nodes with hidden modules are immediately replaced by available ones. Seeds from the previous round are not changed, so a seeded run may contain a hidden module until mutation replaces it. The kick also chooses functions only among the non-hidden ones (Section~\ref{th:kick}). Until 12.2026 the kick ignored hiding and on POP8 could bring back a hidden POP4.
+
+\begin{example}[: what four runs see (illustration, the choice is random)]
+\centering
+\small
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+module & cost, AND & run 1 & run 2 & run 3 & run 4\\
+\midrule
+AND (primitive) & 1 & yes & yes & yes & yes\\
+CAT2, BC4 (wires) & 0 & yes & yes & yes & yes\\
+XOR & 3 & yes & hidden & yes & hidden\\
+HA & 3 & hidden & yes & yes & hidden\\
+FA & 7 & yes & yes & hidden & hidden\\
+POP4 & 13 & hidden & yes & hidden & yes\\
+\bottomrule
+\end{tabular}
+
+\raggedright Run 4 sees neither XOR, nor HA, nor FA, and has to build adders from individual AND gates or through POP4. Run 1 does not see POP4 and has to look for another structure.
+\end{example}
+
+The motivation is the same as for dropout in neural networks (Srivastava et al., 2014): to keep all runs from relying on the same hint. On POP8 all 16 runs built the task from two freshly learned POP4 modules and got stuck at 43, although a compression tree of FA and HA gives 37. If half of the runs cannot see POP4, they have to look for other structures, and the runs diverge in architecture.
+
+\subsection{Elites and the textbook start}\label{th:elites}
+
+\textbf{Elites.} After a round, the correct circuits of the gate stage become the seeds of the next round. The $2$ best unsolved circuits are added to them (more correct bits, lower cost on a tie). While the task is unsolved, the remaining runs of the next round start from a random genome. This way an almost finished circuit is not lost if the round had no time to complete it. After the first solution (\texttt{EE\_KEEP\_BROKEN} $= 1$) all runs remain seeds, including incorrect fan-out copies: they continue the search from the point where the end of the round left them.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{50mm}p{110mm}@{}}
+\toprule
+state at the end of the round & where the 32 runs of the next round start\\
+\midrule
+no run is correct & fan-out copies and the 2 most accurate circuits; the rest from a random genome\\
+at least one run is correct & all 32 runs from their own circuits, correct and incorrect\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Textbook seed.} For multipliers the runs can be seeded with an array multiplier built from the library modules AND, HA, FA: $n^2$ partial products and rows of half adders and full adders. For $n = 4$ this is 16 AND, 4 HA and 8 FA. The seed is given to 16 of the 32 runs of the first round (\texttt{EE\_TEXTBOOK\_RUNS}) if the first task of the sequence is a multiplier. These runs start from a correct circuit and only reduce the cost. Instead of the textbook seed a circuit can be passed from a file; it then seeds all 32 runs, even if it is incorrect. Several files can be given, separated by semicolons: the best circuit then seeds half of the runs (\texttt{EE\_SEED\_BEST\_SHARE} $= 0{,}5$), and the rest receive the other correct circuits of the list in round-robin order by increasing cost, so that the search does not start from a single basin.
+
+\section{Round: the up-and-down cycle}\label{th:round}
+
+A round takes a circuit through two levels of representation: up to modules and down to primitives. From each pass the library gains new modules, and the seeds carry the best circuits into the next round. The round code is the function \texttt{ee\_run\_round} in \texttt{main.c}.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=6pt]},
+  st/.style={draw,rounded corners=3pt,fill=boxbg,minimum width=24mm,minimum height=11mm,font=\small,align=center},
+  lbl/.style={font=\scriptsize,text=black!65,align=center}]
+  \node[st] (mod) at (0,0) {1. module\\stage};
+  \node[st] (fl) at (4.1,0) {2. flattening\\and folding};
+  \node[st] (gate) at (8.2,0) {3. gates\\and SAT stage};
+  \node[st] (mine) at (12.3,0) {4. mining};
+  \node[st] (body) at (12.3,-2.4) {5. body\\optimisation};
+  \node[st] (rew) at (8.2,-2.4) {6. rewriting};
+  \node[st] (pr) at (4.1,-2.4) {7. pruning};
+  \node[st] (save) at (0,-2.4) {seeds and\\library};
+  \draw[->] (mod) -- node[above,lbl] {netlist} (fl);
+  \draw[->] (fl) -- node[above,lbl] {AND} (gate);
+  \draw[->] (gate) -- node[above,lbl] {circuits} (mine);
+  \draw[->] (mine) -- node[right,lbl] {up to 3\\modules} (body);
+  \draw[->] (body) -- (rew);
+  \draw[->] (rew) -- (pr);
+  \draw[->] (pr) -- (save);
+  \draw[->] (save) -- node[left,lbl] {next\\round} (mod);
+  \draw[->,dashed,black!50] (mod.north) to[out=30,in=150] node[above,lbl] {block circuits for mining and pruning} (mine.north);
+\end{tikzpicture}
+\caption{A round. The top row lifts the circuit to modules and lowers it to gates, the bottom row changes the library and prepares the seeds.}
+\label{th:fig:round}
+\end{figure}
+
+\textbf{The round in numbers.} Table~\ref{th:tab:round} summarises the steps of a round, their budgets and skip conditions. The last column is taken from the log of task ex50 from IWLS 2022 (8 inputs, 2 outputs, IWLS build with the same stage budgets). Decomposition gave a correct circuit before the first round, so the module stage was skipped, and almost all of the round time went to the gate stage and the SAT stage (Fig.~\ref{th:fig:ex50time}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}p{28mm}p{38mm}p{40mm}p{50mm}@{}}
+\toprule
+step & budget & when skipped & ex50, round 1\\
+\midrule
+output decomposition (once per task) & $B_0 \cdot 2^{|S|}/2^n$ generations per group & forecast ``not useful'' & 30,6~s, 7 + 17 AND, merge 23 AND\\
+1. module stage & $32 \times 4 \cdot 10^5$ generations, 2 epochs & all seeds correct & skipped (0,01~s)\\
+2. flattening and folding & fractions of a second & never & \\
+3. gate stage & $32 \times 5 \cdot 10^6$ generations, 25 epochs & never & 26,2~s; 32 of 32 correct, 18 AND\\
+3a. SAT stage & up to 120~s & known minimum reached & 40,3~s; windows improved 22 circuits\\
+4. mining & up to 3 new modules & \texttt{EE\_COMPRESS\_CYCLES} & 96 distinct functions, 3 modules added\\
+5. body optimisation & $5 \times 2 \cdot 10^5$ generations per module & \texttt{EE\_COMPRESS\_CYCLES} & \\
+6. rewriting & until no replacements remain & \texttt{EE\_COMPRESS\_CYCLES} & 100 replacements\\
+7. pruning & one pass over the library & \texttt{EE\_COMPRESS\_CYCLES} & removed 2 of 3 new modules\\
+\bottomrule
+\end{tabular}
+\caption{Steps of a round. An empty cell means that the log does not print a separate time.}
+\label{th:tab:round}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1.4mm,y=1cm]
+  \draw[fill=black!12] (0,0) rectangle (30.6,0.6) node[midway,font=\scriptsize,align=center] {decomposition\\30,6~s};
+  \draw[fill=accent!12] (30.6,0) rectangle (56.8,0.6) node[midway,font=\scriptsize,align=center] {gate stage\\26,2~s};
+  \draw[fill=accent!35] (56.8,0) rectangle (97.1,0.6) node[midway,font=\scriptsize,align=center] {SAT stage\\40,3~s};
+  \draw[->,black!60] (30.6,0.85) -- (30.6,0.62);
+  \node[font=\scriptsize,above] at (30.6,0.85) {module stage skipped};
+  \draw[->,black!60] (97.1,0.85) -- (97.1,0.62);
+  \node[font=\scriptsize,above] at (97.1,0.85) {mining, bodies, rewriting, pruning};
+  \foreach \t in {0,20,40,60,80,100} \draw (\t,0) -- (\t,-0.1) node[below,font=\scriptsize] {\t};
+  \node[font=\scriptsize,anchor=west] at (101,-0.25) {s};
+\end{tikzpicture}
+\caption{Timeline of the first round of ex50 from the log. The SAT stage budget of 120~s was not used up: the windows ran out after 40~s.}
+\label{th:fig:ex50time}
+\end{figure}
+
+\subsection{Module stage}
+
+32 runs of $G_{\text{mod}} = 4 \cdot 10^5$ generations with a genome of $N_{\text{blk}} = \max(256,\ \max_r |S_r| + 10)$ nodes, where $S_r$ is the seed of run $r$. Functions are drawn from the whole library, or, in the corresponding mode, only from blocks without the primitive. The seed is written at the start of the genome (Section~\ref{th:genome}), the remaining nodes are random. The result of each run is converted into a block netlist.
+
+If all seeds are already correct, the stage is skipped (\texttt{EE\_SKIP\_SOLVED\_FLAT} $= 1$), and the seeds go straight to flattening. On correct flat seeds the module stage did not reduce the cost and only took about 30~s of the round. Therefore after the first solution (and after a decomposition with a correct merge) a round usually consists of the gate stage, the SAT stage and the library changes.
+
+\subsection{Flattening and folding}\label{th:flatten}
+
+Each block netlist is flattened to primitives: each module node is recursively replaced by the nodes of its body, and references to body bits are substituted. The inversion mark on an edge inside the body is combined with the mark of the outer reference that this edge maps to:
+\[
+  \mathrm{map}(s^{\alpha}) = \mathrm{map}(s) \oplus \alpha.
+\]
+In plain words: if a module input already arrives inverted, and the body inverts it again, the two inversions cancel. An inversion on a module output is combined in the same way with the inversion of whoever reads that output.
+
+\begin{example}[: flattening XOR with inversions]
+Let the XOR body have three nodes: $n_1 = a \wedge b$, $n_2 = \bar a \wedge \bar b$, $n_3 = \bar n_1 \wedge \bar n_2$, output $n_3$. The block circuit contains one XOR node with inputs $a = x_0$, $b = \bar x_1$ (input inverted), and the circuit output reads it inverted: $z = \overline{\mathrm{XOR}}$.
+
+\begin{center}
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  m/.style={draw,rounded corners=2pt,fill=boxbg,minimum width=12mm,minimum height=9mm,font=\small},
+  inv/.style={->,dashed,thick,accent!70!black}]
+  \node (x0) at (0,0.5) {$x_0$};
+  \node (x1) at (0,-0.5) {$x_1$};
+  \node[m] (xor) at (1.8,0) {XOR};
+  \node (z) at (3.6,0) {$z$};
+  \draw[->] (x0) -- (xor.160);
+  \draw[inv] (x1) -- (xor.200);
+  \draw[inv] (xor) -- (z);
+  \node[font=\scriptsize] at (1.8,-1.0) {block circuit: 1 node};
+  \draw[->,very thick,black!40] (4.2,0) -- (5.2,0);
+  \begin{scope}[xshift=6cm]
+    \node (y0) at (0,0.5) {$x_0$};
+    \node (y1) at (0,-0.5) {$x_1$};
+    \node[g] (n1) at (1.6,0.6) {$n_1$};
+    \node[g] (n2) at (1.6,-0.6) {$n_2$};
+    \node[g] (n3) at (3.1,0) {$n_3$};
+    \node (zz) at (4.4,0) {$z$};
+    \draw[->] (y0) -- (n1);
+    \draw[inv] (y1) -- (n1);
+    \draw[inv] (y0) -- (n2);
+    \draw[->] (y1) -- (n2);
+    \draw[inv] (n1) -- (n3);
+    \draw[inv] (n2) -- (n3);
+    \draw[inv] (n3) -- (zz);
+    \node[font=\scriptsize] at (2.2,-1.2) {after flattening: 3 AND};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+in the body & substitution & result\\
+\midrule
+$n_1 = a \wedge b$ & $a \mapsto x_0$, $b \mapsto \bar x_1$ & $n_1 = x_0 \wedge \bar x_1$\\
+$n_2 = \bar a \wedge \bar b$ & $\bar b \mapsto \overline{\bar x_1} = x_1$ & $n_2 = \bar x_0 \wedge x_1$\\
+$n_3 = \bar n_1 \wedge \bar n_2$ & unchanged & $n_3 = \bar n_1 \wedge \bar n_2$\\
+output $n_3$, $z$ reads it inverted & $\alpha = 1$ & $z = \bar n_3$\\
+\bottomrule
+\end{tabular}
+\end{center}
+A dashed edge in the figure carries an inversion. The inversion of input $x_1$ moved inside: on the edge to $n_1$ it stays as it is, and on the edge to $n_2$ it cancels with the body's inversion.
+\end{example}
+
+After flattening in AIG mode, folding is performed. For each AND node whose two inputs refer to the same signal $s$:
+\[
+  s^{\alpha} \wedge s^{\alpha} = s^{\alpha}, \qquad s^{\alpha} \wedge s^{1-\alpha} = 0.
+\]
+The node becomes an alias, and every reference to it with mark $\beta$ is replaced by $s^{\alpha \oplus \beta}$ or by the constant 0. The pass goes in topological order, so chains of aliases are resolved in one pass. Then nodes unreachable from the outputs are removed. Without folding the circuit would contain AND$(x, x)$ nodes, which in the genome act as buffers and cost 0, but take up space and increase the number of blocks.
+
+\begin{example}[: folding HA with identical inputs]
+Evolution placed a half adder HA on the same signal twice: $\mathrm{HA}(x, x)$. HA body: $n_1 = a \wedge b$ (carry), $n_2 = \bar a \wedge \bar b$, $n_3 = \bar n_1 \wedge \bar n_2$ (sum). After flattening and folding (\texttt{ee\_net\_fold}):
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+node & after substitution & rule & alias\\
+\midrule
+$n_1$ & $x \wedge x$ & $s^{\alpha} \wedge s^{\alpha} = s^{\alpha}$ & $x$\\
+$n_2$ & $\bar x \wedge \bar x$ & $s^{\alpha} \wedge s^{\alpha} = s^{\alpha}$ & $\bar x$\\
+$n_3$ & $\bar n_1 \wedge \bar n_2 = \bar x \wedge x$ & $s^{\alpha} \wedge s^{1-\alpha} = 0$ & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+The sum became the constant 0, the carry became the wire $x$. All three nodes disappeared, and the circuit became 3 AND cheaper without a single evolution step. The third row shows why topological order is needed: $n_3$ folds only because $n_1$ and $n_2$ have already been replaced by aliases.
+\end{example}
+
+\subsection{Gate stage}
+
+32 runs of $G_{\text{gate}} = 5 \cdot 10^6$ generations (25 epochs) with a genome of $N_{\text{flat}} = \max(256,\ \max_r |\text{flat}_r| + 10)$ nodes. There is only one function: the primitive ($\mathit{first} = 0$, $\mathit{allowed} = 1$). The seed of each run is its flattened circuit; a run whose circuit could not be flattened within the netlist capacity is disabled in this stage. The stage optimises cost at the level of individual gates, where common subexpressions between modules become visible. Fan-out fires at its epoch boundaries (Section~\ref{th:fanout}). The stage budget used to be $10^6$ generations, and the search itself took only 15--20~s of the round, with the other steps taking the rest of the time; it is now 5 times larger. On ex50 (256 rows) 25 epochs took 26~s. The best correct circuit of the stage over all rounds of the task is remembered.
+
+\textbf{SAT stage.} Right after the gate stage comes local exact synthesis (Section~\ref{th:local}): rewriting from the NPN table, resubstitution, windows on correct circuits and patches on incorrect ones, all together up to 120~s. Identical circuits from different runs are processed once: on ex50, 31 distinct circuits remained out of 32 runs. The stage is skipped if the best correct circuit already has the cost of the known minimum.
+
+\subsection{Mining, bodies, rewriting, pruning}
+
+These steps change the library. Mining is described in Section~\ref{th:mining}; the other steps are summarised below.
+
+\textbf{Body optimisation.} Each new module $M$ (up to 3 per round, up to 12 input bits) gets 5 independent evolution attempts of $2 \cdot 10^5$ generations each, without kicks and without dropout. The task of an attempt is the table $T_M$, the library is the modules with index lower than that of $M$ (together with the primitive), the genome has $|B_M| + 12$ nodes, and the seed is the current body. The cheapest correct body replaces the old one if it is cheaper. The costs of modules with higher indices are then recomputed.
+
+\textbf{Rewriting.} In each seed (correct flat circuits and elites) a cycle is repeated: collect windows (Section~\ref{th:windows}), sort them by size from largest down, on a tie by the lowest node index, and find the first window whose signature matches a library module. The window is replaced by a single node of that module, and the new circuit is checked against the full truth table. The cycle continues while replacements remain. Large windows go first, so that a group of two ADD2 becomes one ADD4 before it is broken up into individual FA. The deterministic tie order makes the result reproducible.
+
+\textbf{Pruning.} For each module except pinned ones, from last to first, the utility $\mathrm{gain}_{\text{in}}$ (Section~\ref{th:gain}) is computed from the number of its occurrences in the circuit pool and in the bodies of modules with higher indices. The pool consists of the rewritten seeds and the rewritten correct block circuits of the module stage. Block circuits are needed in the pool because the gate stage blurs cell boundaries, and rewriting of a flat circuit no longer finds them; without block circuits a freshly found multiplier cell would be deleted right away. A module with $\mathrm{gain}_{\text{in}} \le 0$ is flattened in all circuits and bodies and removed from the library. Modules loaded from a file and saved task solutions are marked as pinned and are not removed: the user chose them explicitly.
+
+\begin{example}[: library in the first round of ex50 (log)]
+\small
+\begin{tabular}{@{}llp{95mm}@{}}
+\toprule
+step & what the log printed & what it means\\
+\midrule
+mining & 96 distinct functions & this many distinct window signatures were found in 32 circuits\\
+& added M70, M71, M72 & three $3 \to 2$ bit modules of 3 AND each, with $\mathrm{gain}_{\text{in}} = 21, 11, 1$\\
+rewriting & 100 replacements & windows in the seeds were replaced by module nodes\\
+pruning & removed M72 and M71 & after rewriting each circuit contains them at most once, $\mathrm{gain}_{\text{in}} = -3$\\
+\bottomrule
+\end{tabular}
+
+The next round started with a library in which one of the three new modules remained, M70.
+\end{example}
+
+\subsection{Saving the solution}
+
+After all rounds of a task, the best flat circuit of the gate stage is added to the library as a pinned module named after the task (for example MUL2), if no module with the same key is there yet. The library is written to a file after each round, so the next task can start from it.
+
+\section{Decomposition by outputs}\label{th:decompose}
+
+The mechanism is implemented in \texttt{ee\_decompose.h} and \texttt{main.c}. It is controlled by the constant \texttt{EE\_DECOMPOSE}: 0 disables decomposition, 1 (the default) decides from a forecast, 2 always enables it. The budgets are set by \texttt{EE\_DECOMPOSE\_B0} and \texttt{EE\_DECOMPOSE\_BMIN}. The output chain (\texttt{EE\_DECOMPOSE\_\allowbreak CHAIN}, section~\ref{th:chain}) and Shannon decomposition (\texttt{EE\_DECOMPOSE\_\allowbreak SHANNON}, section~\ref{th:shannon}) are enabled by default.
+
+\subsection{Motivation}
+
+A round (section~\ref{th:round}) searches for a correct circuit and compresses it at the same time. While the circuit is incorrect, the cost before a solution no longer gets in the way (section~\ref{th:fitness}), but the search still works with the whole table: $m$ outputs on all $2^n$ rows. On tasks where the outputs differ strongly in complexity, this wastes resources. Example ex60 from the IWLS 2022 contest: 12 inputs, 3 outputs. Output 1 depends on 2 inputs (it is an OR, one node), output 0 on 6 inputs, output 2 on 10 inputs, and inputs $x_{10}, x_{11}$ affect nothing. After the first round the best circuit had 57 AND and 112 wrong bits, all in output 2.
+
+Solving each output separately reduces the table (output 2 of ex60 needs $2^{10} = 1024$ rows instead of 4096) and focuses the search on one function. The price of such a decomposition is known: minimal circuits of separate outputs share no logic, so their union is usually more expensive than a joint minimal circuit. Therefore decomposition serves only to find the \emph{first correct} solution, and compression is done by the usual cycle of rounds on the merged circuit. Splitting a task by outputs is a known idea in evolutionary circuit synthesis: increased complexity evolution (Torresen, 1998) and generalised disjunctive decomposition (Stomeo, Kalganova, Lambert, 2006).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  st/.style={draw,rounded corners=3pt,fill=boxbg,minimum height=10mm,font=\small,align=center},
+  lbl/.style={font=\scriptsize,text=black!65,align=center}]
+  \node[st,minimum width=18mm] (t) at (0,0) {table\\$n$ inputs, $m$ outputs};
+  \node[st,minimum width=18mm] (s) at (2.8,0) {supports $S_j$\\and groups};
+  \node[st,minimum width=22mm] (p1) at (6.3,0) {pass 1:\\$|S| \le 1$ wire\\$|S| \le 5$ exact SAT};
+  \node[st,minimum width=18mm] (ch) at (9.9,0) {output\\chain};
+  \node[st,minimum width=18mm] (sel) at (13.3,0) {seed\\choice};
+  \node[st,minimum width=24mm] (sh) at (6.3,2.2) {Shannon decomposition\\and compression};
+  \node[st,minimum width=24mm] (ev) at (9.9,-2.2) {groups separately:\\module stage, merging};
+  \node[st,minimum width=18mm] (r) at (13.3,-2.2) {usual\\rounds};
+  \draw[->] (t) -- (s);
+  \draw[->] (s) -- node[above,lbl] {useful} (p1);
+  \draw[->] (s) |- node[pos=0.25,left,lbl] {one\\group} (sh);
+  \draw[->] (p1) -- node[above,lbl] {open\\outputs} (ch);
+  \draw[->] (ch) -- node[above,lbl] {correct} (sel);
+  \draw[->] (ch) -- node[right,lbl] {no} (ev);
+  \draw[->] (ev.north east) -- (sel.south west);
+  \draw[->] (sh) -| node[pos=0.25,above,lbl] {candidate} (sel);
+  \draw[->] (sel) -- node[right,lbl] {seed} (r);
+\end{tikzpicture}
+\caption{The decomposition stage. The first pass solves only trivial and small groups. The output chain builds the remaining outputs one at a time. If it did not give a correct circuit, the groups evolve separately. Shannon decomposition is the seed when there is one group and a candidate in other cases.}
+\label{th:fig:decflow}
+\end{figure}
+
+\subsection{Output support}
+
+For output $j$ with function $f_j$ the support
+\[
+  S_j = \{\, i : \exists x\ f_j(x) \ne f_j(x \oplus e_i) \,\}
+\]
+is the set of inputs that $f_j$ actually depends on ($e_i$ is a unit vector). The support is computed directly from the table: for each input, the output column is compared with its copy in which bit $i$ of the row index is inverted. If $i \notin S_j$, the table of $f_j$ can be halved by dropping input $i$, with no loss of information. The projection of $f_j$ onto its support is a function of $|S_j|$ variables with a table of $2^{|S_j|}$ rows.
+
+\begin{example}[: support of the function $f = x_0 \wedge x_2$ with three inputs]
+For each input $i$ the code (\texttt{ee\_decompose\_support}) walks the rows and looks for a pair of rows that differ only in bit $i$ and have different values of $f$.
+
+\begin{center}
+\small
+\begin{tabular}{@{}cccc|c|ccc@{}}
+\toprule
+$t$ & $x_2$ & $x_1$ & $x_0$ & $f(t)$ & $f(t \oplus e_0)$ & $f(t \oplus e_1)$ & $f(t \oplus e_2)$\\
+\midrule
+0 & 0 & 0 & 0 & 0 & 0 & 0 & 0\\
+1 & 0 & 0 & 1 & 0 & 0 & 0 & \textbf{1}\\
+2 & 0 & 1 & 0 & 0 & 0 & 0 & 0\\
+3 & 0 & 1 & 1 & 0 & 0 & 0 & \textbf{1}\\
+4 & 1 & 0 & 0 & 0 & \textbf{1} & 0 & 0\\
+5 & 1 & 0 & 1 & 1 & \textbf{0} & 1 & \textbf{0}\\
+6 & 1 & 1 & 0 & 0 & \textbf{1} & 0 & 0\\
+7 & 1 & 1 & 1 & 1 & \textbf{0} & 1 & \textbf{0}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Bold values differ from $f(t)$. The column $f(t \oplus e_1)$ matches $f$ completely, so $x_1 \notin S$ and $S = \{0, 2\}$. The projection onto the support has 4 rows $(x_2 x_0) = 00, 01, 10, 11 \mapsto 0, 0, 0, 1$, which is an ordinary AND.
+\end{example}
+
+\subsection{The decomposition stage}
+
+\begin{enumerate}[label=\arabic*.]
+  \item \textbf{Groups.} Outputs with the same support are combined into one subproblem: they most likely share logic, and solving them together is cheaper. Other outputs go separately.
+  \item \textbf{Trivial outputs.} If $|S_j| \le 1$, the output is a constant, an input or its negation, and costs 0 nodes.
+  \item \textbf{Small supports.} If $|S_j| \le 5$ (\texttt{EE\_DECOMPOSE\_EXACT}), the subproblem is solved by exact synthesis through SAT (section~\ref{th:sat}). For supports up to 4 inputs this takes milliseconds; for 5 inputs the formula can be hard, so synthesis has a limit of 60~s per group, after which the group stays open for the chain or evolution. Synthesis iterates over $k = 1, \dots, 16$ and has a limit of $10^6$ conflicts for each $k$; a $k$ on which the limit is exhausted is skipped. Therefore the result is minimal if all smaller $k$ gave UNSAT.
+  \item \textbf{The first pass} performs only steps 2 and 3. Groups with a larger support, and small groups where SAT did not finish in time, stay open.
+  \item \textbf{Chain.} The output chain (section~\ref{th:chain}) builds the open outputs one at a time on top of the circuit from the solved groups. If the chain gave a correct circuit, it becomes the seed, and the following steps are not needed.
+  \item \textbf{The rest.} If the chain did not succeed, each open subproblem is run separately through one module stage with the library, 32 runs, without compression. The stage stops at an epoch boundary as soon as at least one run is correct. Subproblems are ordered from the smallest support to the largest, so that outputs already solved can become library modules for the next ones. A group with a support of \texttt{EE\_SAMPLE\_FROM\_BITS} inputs or more (11 in the IWLS build) evolves on a sample of rows, and a candidate is checked against the full table of the group (section~\ref{th:cegis-table}). On ex56 (a group with 12 inputs) this cut decomposition from over 20~min to 196~s.
+  \item \textbf{Unsolved.} If a subproblem was not solved within its budget, the best circuit with the fewest wrong bits is taken. Local SAT (\texttt{EE\_DECOMPOSE\_PATCH} $= 1$) works on it for up to 60~s more: patching and window replacement. The merged circuit is then incorrect, and patching and the usual rounds take it from there.
+\end{enumerate}
+
+The budget of a subproblem is proportional to the size of its table: $B_j = B_0 \cdot 2^{|S_j|} / 2^{n}$, but not less than $B_{\min}$. Subproblems with a small table cost little, and almost all the time goes to the hardest output.
+
+\begin{example}[: decomposition of ex60 (log of the IWLS build, $B_0 = 8 \cdot 10^6$)]
+The program printed the supports: output 0 has $S = \{1, 2, 6, 7, 8, 9\}$, output 1 has $S = \{7, 9\}$, output 2 has $S = \{0, \dots, 9\}$. Fig.~\ref{th:fig:ex60} shows this as a bipartite graph of inputs and outputs.
+
+\begin{center}
+\small
+\begin{tabular}{@{}cccrlrl@{}}
+\toprule
+group & output & $|S|$ & rows & method & budget $B_j$ & result\\
+\midrule
+0 & 1 & 2 & 4 & exact SAT & $\max(7\,812;\ 10^5) = 10^5$ & 1 AND, minimum\\
+1 & 0 & 6 & 64 & evolution & $8 \cdot 10^6 \cdot 2^6/2^{12} = 125\,000$ & 18 AND, correct\\
+2 & 2 & 10 & 1024 & evolution & $8 \cdot 10^6 \cdot 2^{10}/2^{12} = 2 \cdot 10^6$ & 22 wrong bits, 180 AND\\
+\midrule
+\multicolumn{6}{@{}l}{group 2 after local SAT on the group (42~s)} & 22 wrong bits, 90 AND\\
+\multicolumn{6}{@{}l}{merging: $1 + 18 + 90$} & 109 AND, 88 wrong bits\\
+\bottomrule
+\end{tabular}
+\end{center}
+The budget of group 0 is not used: SAT solved it at once. The 22 wrong bits of group 2 became 88 in the full table, because inputs $x_{10}, x_{11}$ affect nothing: each wrong row of the group table repeats $2^2 = 4$ times in the full table. The merged circuit is incorrect, so it seeded half of the runs of the first round. The final result with decomposition is 64 AND (section~\ref{rs:iwls}).
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1.15cm,y=1cm,
+  inp/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\scriptsize},
+  outp/.style={rectangle,rounded corners=2pt,draw,fill=boxbg,minimum width=14mm,minimum height=6mm,font=\scriptsize}]
+  \foreach \i in {0,...,9} \node[inp] (x\i) at (\i,0) {$x_{\i}$};
+  \node[inp,draw=black!30,text=black!40] (x10) at (10,0) {$x_{10}$};
+  \node[inp,draw=black!30,text=black!40] (x11) at (11,0) {$x_{11}$};
+  \node[outp] (y1) at (2,-2.2) {output 1, $|S| = 2$};
+  \node[outp] (y0) at (5.5,-2.2) {output 0, $|S| = 6$};
+  \node[outp] (y2) at (9,-2.2) {output 2, $|S| = 10$};
+  \foreach \i in {7,9} \draw[accent!80!black,thick] (x\i.south) -- (y1.north);
+  \foreach \i in {1,2,6,7,8,9} \draw[blue!60!black] (x\i.south) -- (y0.north);
+  \foreach \i in {0,...,9} \draw[black!35] (x\i.south) -- (y2.north);
+  \node[font=\scriptsize,text=black!50] at (10.5,-0.6) {unused};
+\end{tikzpicture}
+\caption{Output supports of ex60. An edge means that the output depends on the input. The supports differ, so decomposition gives three groups.}
+\label{th:fig:ex60}
+\end{figure}
+
+\subsection{Merging}
+
+Subcircuit $C_j$ has inputs $y_1, \dots, y_{|S_j|}$ that correspond to task inputs $x_{s_1}, \dots, x_{s_{|S_j|}}$, where $S_j = \{s_1 < \dots < s_{|S_j|}\}$. Merging transfers the nodes of all $C_j$ into one circuit, replacing $y_k$ with $x_{s_k}$. Nodes are added with structural hashing: an AND node with the same two inputs (taking inversions and order into account) is not created a second time, and the existing node is used in its place. In this way identical parts of the subcircuits merge immediately. Different implementations of the same subfunction are not found this way; the following rounds look for them.
+
+How this works in the code (\texttt{ee\_strash\_and}). Each AND input is encoded as a number ``signal index, inversion bit''. The pair of numbers is sorted in ascending order, so $a \wedge b$ and $b \wedge a$ give the same key. The key is looked up in a hash table. If it is present, the existing node is returned; if not, the node is created and recorded in the table. Before that, the same rules as in folding remove constants and identical inputs.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\scriptsize},
+  gs/.style={g,fill=accent!25},
+  inv/.style={->,dashed,thick,accent!70!black}]
+  \begin{scope}
+    \node[font=\scriptsize] at (1.2,1.6) {$C_0$, support $\{0, 5\}$};
+    \node (a0) at (0,0.6) {$y_1$};
+    \node (a1) at (0,-0.4) {$y_2$};
+    \node[gs] (p) at (1.3,0.1) {$p$};
+    \node[g] (q) at (2.5,0.1) {$\dots$};
+    \draw[->] (a0) -- (p); \draw[inv] (a1) -- (p); \draw[->] (p) -- (q);
+    \node[font=\scriptsize] at (1.2,-1.0) {$p = y_1 \wedge \bar y_2$};
+  \end{scope}
+  \begin{scope}[xshift=3.8cm]
+    \node[font=\scriptsize] at (1.2,1.6) {$C_1$, support $\{0, 3, 5\}$};
+    \node (b0) at (0,0.6) {$y_1$};
+    \node (b2) at (0,-0.4) {$y_3$};
+    \node[gs] (r) at (1.3,0.1) {$r$};
+    \node[g] (s) at (2.5,0.1) {$\dots$};
+    \draw[->] (b0) -- (r); \draw[inv] (b2) -- (r); \draw[->] (r) -- (s);
+    \node[font=\scriptsize] at (1.2,-1.0) {$r = y_1 \wedge \bar y_3$};
+  \end{scope}
+  \draw[->,very thick,black!40] (7.0,0.1) -- (7.9,0.1);
+  \begin{scope}[xshift=8.6cm]
+    \node[font=\scriptsize] at (1.6,1.6) {after merging};
+    \node (c0) at (0,0.6) {$x_0$};
+    \node (c5) at (0,-0.4) {$x_5$};
+    \node[gs] (pr) at (1.3,0.1) {$p$};
+    \node[g] (q2) at (2.7,0.7) {$\dots$};
+    \node[g] (s2) at (2.7,-0.5) {$\dots$};
+    \draw[->] (c0) -- (pr); \draw[inv] (c5) -- (pr);
+    \draw[->] (pr) -- (q2); \draw[->] (pr) -- (s2);
+    \node[font=\scriptsize] at (1.4,-1.0) {key $(x_0, \bar x_5)$ already exists};
+  \end{scope}
+\end{tikzpicture}
+\caption{Merging with structural hashing. After the substitution $y \mapsto x$ both nodes become $x_0 \wedge \bar x_5$. The second one is not created, and both subcircuits read the same node.}
+\label{th:fig:strash}
+\end{figure}
+
+On ex50 (8 inputs, 2 outputs) merging found one such pair: the group with 4 inputs had 7 AND, the group with 8 inputs had 17 AND, and the merged circuit had 23 AND instead of 24.
+
+\subsection{Output chain}\label{th:chain}
+
+Independent groups do not see each other: each builds its own logic from scratch, and only structural hashing during merging finds shared parts. On a multiplier this is expensive. The most significant bit of the product contains almost all the logic of the lower bits, but the group with 8 inputs does not receive it. The output chain builds the open outputs one at a time on top of all signals that already exist, so each new output can read the gates of the previous ones.
+
+\textbf{The task of a step.} The chain starts from the merge of the groups solved in the first pass; the outputs of open groups in it equal 0. Open groups go in plan order (from the smaller support), and their outputs go one at a time. At the step for output $y$, the task has the real targets for outputs already built and for $y$, and outputs whose turn has not yet come have target 0. In the starting circuit these outputs equal 0, so they are correct and add nothing to the error. Errors come only from the current output and from broken previous ones. The table of a step is always full: the chain works on all $2^n$ rows of the task.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  cell/.style={draw,minimum width=10mm,minimum height=7mm,font=\scriptsize},
+  done/.style={cell,fill=accent!25},
+  cur/.style={cell,fill=accent!60,text=white,font=\scriptsize\bfseries},
+  later/.style={cell,fill=black!6,text=black!45},
+  lbl/.style={font=\scriptsize,text=black!65,align=center}]
+  \foreach \j/\s in {0/done,1/done,2/done,3/done,4/cur,5/later,6/later,7/later}
+    \node[\s] (c\j) at (\j*1.15,0) {$y_{\j}$};
+  \node[lbl,below=1mm of c0] {exact};
+  \node[lbl,below=1mm of c1] {exact};
+  \node[lbl,below=1mm of c2] {chain};
+  \node[lbl,below=1mm of c3] {chain};
+  \node[lbl,below=1mm of c4] {in progress};
+  \node[lbl,below=1mm of c5] {target 0};
+  \node[lbl,below=1mm of c6] {target 0};
+  \node[lbl,below=1mm of c7] {target 0};
+  \draw[decorate,decoration={brace,amplitude=4pt}] ([yshift=2mm]c0.north west) -- node[above=3pt,lbl] {real targets} ([yshift=2mm]c4.north east);
+\end{tikzpicture}
+
+\medskip
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  st/.style={draw,rounded corners=3pt,fill=boxbg,minimum height=10mm,font=\small,align=center},
+  lbl/.style={font=\scriptsize,text=black!65,align=center}]
+  \node[st,minimum width=22mm] (p) at (0,0) {SAT patch\\20~s};
+  \node[st,minimum width=24mm] (m) at (3.4,0) {module stage\\seed = chain};
+  \node[st,minimum width=24mm] (g) at (6.9,0) {gate stage\\seed = chain};
+  \node[st,minimum width=30mm] (c) at (10.8,0) {compression: rewrite4,\\resub, windows 20~s, resub};
+  \draw[->] (p) -- node[above,lbl] {no} (m);
+  \draw[->] (m) -- node[above,lbl] {no} (g);
+  \draw[->] (g) -- (c);
+  \draw[->] (p.south) to[bend right=18] node[below,lbl] {output built} (c.south);
+  \draw[->] (m.north) to[bend left=22] (c.north);
+\end{tikzpicture}
+\caption{A step of the MUL4 chain for output $y_4$. Top: the targets of the step task. Bottom: the order of attempts. Failure of the gate stage stops the chain.}
+\label{th:fig:chain}
+\end{figure}
+
+\textbf{Attempts at a step.} First, a SAT patch (section~\ref{th:local}) over all signals of the circuit with a limit of \texttt{EE\_DECOMPOSE\_\allowbreak CHAIN\_\allowbreak SECONDS} $= 20$~s. The patch can take any gates of the previous outputs, so a few new gates are sometimes enough. If no patch was found, the module stage with the library is started: all 32 runs start from the current chain as the seed, the budget equals the group budget $B_j$, and the stage stops at the first correct run. If that also fails, a stage with gates only does the same. After each output is built, the circuit is compressed: 4-input rewriting, resubstitution, patching with SAT windows (20~s limit) and resubstitution once more. Compression keeps the circuit from growing from step to step: evolution in the module stage looks for the first solution and does not care about cost.
+
+If an output could not be built, the chain stops, and the open groups evolve separately as described above. An incorrect chain remains a candidate: it becomes the seed in place of the merged circuit if it has more correct bits, or, with an equal count, if it is cheaper.
+
+\begin{example}[: MUL4 chain from scratch]
+MUL4 has 8 inputs and 8 outputs. The supports of outputs $p_0$, $p_1$, $p_2$ have 2, 4 and 6 inputs, the other five have 8 each. The plan gives four groups: $p_0$ and $p_1$ by exact SAT (1 and 5 AND), $p_2$ separately, and $p_3, \dots, p_7$ together. The chain went as follows:
+\begin{center}
+\small
+\begin{tabular}{@{}clrrr@{}}
+\toprule
+output & method & AND after building & AND after compression & time, s\\
+\midrule
+$p_2$ & module stage & 16 & 16 & 47.9\\
+$p_3$ & module stage & 37 & 37 & 65.2\\
+$p_4$ & module stage & 70 & 54 & 82.5\\
+$p_5$ & module stage & 107 & 73 & 123.5\\
+$p_6$ & module stage & 92 & 73 & 118.5\\
+$p_7$ & patch, $k = 2$ & 75 & 75 & 4.2\\
+\midrule
+\multicolumn{4}{@{}l}{whole chain: correct circuit with 75 AND} & 441.9\\
+\bottomrule
+\end{tabular}
+\end{center}
+No patches were found for $p_2, \dots, p_6$, and the module stage ran each time. Compression matters on the higher outputs: on $p_5$ it removed 34 AND. The patch assembled the last bit $p_7$ from two gates over signals that already existed. A full run with this seed reached 73 AND; the circuit was verified with the \texttt{cec} command in ABC.
+\end{example}
+
+\subsection{Shannon decomposition}\label{th:shannon}
+
+Decomposition by outputs gives nothing when all outputs have the same support, in particular when there is a single output. In that case the seed is built by Shannon decomposition:
+\[
+  f = \bar x_i \, f|_{x_i = 0} \;\lor\; x_i \, f|_{x_i = 1},
+\]
+where $f|_{x_i = c}$ is a cofactor, the function with input $x_i$ fixed. Cofactors are decomposed recursively until the function becomes small.
+
+\textbf{Node rules.} For a cofactor with fixed inputs $F$, the program computes the support in the same way as for an output, but only on rows with the required values of $F$.
+\begin{itemize}
+  \item Empty support: a constant, 0 AND.
+  \item One input: that input or its negation, 0 AND.
+  \item Support of up to \texttt{EE\_SHANNON\_LEAF} $= 4$ inputs: exact synthesis through SAT, as in small groups. Such a leaf is minimal. If SAT did not finish in time, the cofactor is decomposed further.
+  \item Otherwise a split. For each input of the support, the supports of both of its cofactors are computed, and the input with the smallest sum is chosen. Such an input reduces the task fastest.
+\end{itemize}
+The cofactors are joined by a multiplexer of three AND:
+\[
+  y = \overline{\overline{x_i \wedge r_1} \wedge \overline{\bar x_i \wedge r_0}}.
+\]
+If both cofactors gave the same signal, no multiplexer is needed. All gates go through one structural hashing table for the whole task, so identical cofactors in different branches and in different outputs are built once. After building, the circuit is compressed in the same way as the chain. A Shannon tree is more expensive than a good circuit, but it is correct by construction and appears within seconds.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  mux/.style={draw,trapezium,trapezium angle=70,shape border rotate=180,fill=boxbg,minimum width=14mm,minimum height=7mm,font=\scriptsize},
+  leaf/.style={draw,rounded corners=3pt,fill=accent!20,minimum height=10mm,font=\scriptsize,align=center},
+  lbl/.style={font=\scriptsize,text=black!65,align=center}]
+  \node[mux] (m) at (0,0) {MUX on $x_4$};
+  \node[leaf,minimum width=30mm] (l0) at (-2.8,-2.0) {$f|_{x_4 = 0} = x_0 \wedge x_3$\\$|S| = 2$, SAT: 1 AND};
+  \node[leaf,minimum width=34mm] (l1) at (2.8,-2.0) {$f|_{x_4 = 1} = x_0 \oplus x_1 \oplus x_2$\\$|S| = 3$, SAT: 6 AND};
+  \draw[->] (l0.north) -- node[left,lbl] {$r_0$} (m.south west);
+  \draw[->] (l1.north) -- node[right,lbl] {$r_1$} (m.south east);
+  \draw[->] (m.north) -- ++(0,0.6) node[above,font=\scriptsize] {$f$, 3 AND};
+  \node[lbl,anchor=west] at (4.6,0) {sums of cofactor supports:\\$x_4$: $2 + 3 = 5$\\$x_0$: $3 + 4 = 7$\\$x_1$, $x_2$, $x_3$: 8};
+\end{tikzpicture}
+\caption{Shannon decomposition for $f = x_4\,?\,(x_0 \oplus x_1 \oplus x_2) : (x_0 \wedge x_3)$. The support has 5 inputs, more than the leaf threshold of 4, so a split is needed. Input $x_4$ gives the smallest sum of supports. Both cofactors become exact leaves, and together the circuit has $1 + 6 + 3 = 10$ AND.}
+\label{th:fig:shannon}
+\end{figure}
+
+\textbf{Where it is used.} If the forecast says that decomposition by outputs is not useful, the correct Shannon circuit becomes the seed of all runs of the first round. Otherwise it is a candidate: after the chain or merging, the Shannon circuit replaces the seed if there is no seed, or if the seed is incorrect or more expensive.
+
+\begin{example}[: ex12]
+ex12 from IWLS 2022 has 9 inputs and 1 output, so decomposition by outputs is not useful. The Shannon tree had 31 splits and 30 exact leaves, 58 AND in total. Compression brought the cost down to 38 AND; everything took 43~s. The first round from this seed reached 33 AND; the contest record is 30.
+\end{example}
+
+\subsection{After merging}
+
+The seed is chosen from three candidates: the chain, the merged groups and the Shannon circuit. A correct chain takes priority over merging, because merging is then not run. The Shannon circuit wins if it is correct and the other candidate is incorrect or more expensive. The seed, correct or not, seeds only half of the runs of the first round (\texttt{EE\_DECOMPOSE\_HALF} $= 1$), and the other half starts from a random genome. Initially all 32 runs received the correct seed, and then all of them sat in one valley: ex05 with the Shannon seed got stuck at 60 AND, ex28 at 57, and with half of the runs from scratch they gave 45 and 39 (section~\ref{rs:iwls}). For the same reason Shannon decomposition and the output chain are now disabled by default: on tasks where they give a seed, a search from scratch often finds a better structure. Evolution and window replacement look for logic shared between outputs and compress the circuit. Since the seed is correct, the search minimises cost from the first generation, and the free cost before a solution and patching are needed only for unsolved subproblems.
+
+\subsection{Relation to CEGIS}
+
+Decomposition also helps tasks beyond the full-table limit (section~\ref{th:cegis}). If $n > 14$ but every support has $|S_j| \le 14$, all subproblems are solved on full tables, and only the merged circuit is checked by a miter. Some of the IWLS 2022 tasks with $n = 15$--16 have outputs with smaller supports.
+
+\subsection{Limitations}
+
+\begin{itemize}
+  \item If all outputs depend on all inputs (the AES S-box) or there is a single output, the supports are identical, all outputs fall into one group, and decomposition by outputs changes nothing. The seed then comes from Shannon decomposition.
+  \item Merging independent groups can be noticeably more expensive than the best circuit. For example, in an adder each sum bit on its own contains its own copy of the carry chain. The output chain reduces this problem, because each new output sees the gates of the previous ones, but it too gives only an upper bound on cost.
+  \item The chain evaluates each step on the full table, so it works only for tasks with a full table. The module stage at a chain step has the group budget, and on large groups a step can take minutes.
+  \item The decomposition stage adds time to every task. On tasks that a usual round solves in the first epoch it is not needed; it is worth enabling when the first round gave no solution, or when the output supports differ noticeably.
+\end{itemize}
+
+\subsection{Usefulness forecast}
+
+Supports are computed in a fraction of a second, so the program decides before the search whether the task is worth decomposing. For each task it prints the supports of all outputs, the groups and the table ratio $2^n / 2^{\max_g |S_g|}$, that is, how many times smaller the table of the largest group is than the full one. Decomposition is considered useful if there is more than one group and the largest support is smaller than $n$: then the hardest subproblem has a smaller table. It is also useful when some output is trivial or has a support of up to 5 inputs, because exact synthesis solves such outputs minimally at almost no cost. If all outputs have the same support (an S-box, a single-output task), the program prints \emph{decomposition not useful} and builds the seed by Shannon decomposition (section~\ref{th:shannon}); if that did not give a correct circuit either, the usual rounds start without a seed. On IWLS tasks the forecast selects, for example, ex50, ex56 and ex60 and skips ex00, ex08, ex16, ex19 and ex68.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccll@{}}
+\toprule
+task & $n$ & output supports & largest table & decision\\
+\midrule
+ex60 & 12 & 6, 2, 10 & $2^{10}$ of $2^{12}$, 4 times smaller & useful\\
+ex56 & 12 & 4, 8, 12 & $2^{12}$ of $2^{12}$, no reduction & useful: output with $|S| = 4$ goes to SAT\\
+ex50 & 8 & 8, 4 & $2^{8}$ of $2^{8}$, no reduction & useful: output with $|S| = 4$ goes to SAT\\
+MUL4 & 8 & 2, 4, 6, 8, 8, 8, 8, 8 & $2^{8}$ of $2^{8}$, no reduction & useful: $p_0$, $p_1$ go to SAT\\
+ex12 & 9 & 9 & $2^{9}$ of $2^{9}$, one group & not useful: Shannon seed\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Compression cycles}
+
+After decomposition a correct circuit already exists, and from then on it only has to be compressed. The mode \texttt{EE\_COMPRESS\_CYCLES = 1} exists for this. In the first round the module stage is skipped if decomposition gave a seed, and the merged circuit goes straight to the gate stage; without a seed, one module stage looks for the first solution. Each following round consists only of the gate stage and the SAT stage, without mining, body optimisation, rewriting and thinning. The library is then needed only to find a solution. Seeds, elites, CEGIS checks and stopping at a known minimum work the same way as in a full round. By default the mode is disabled (\texttt{EE\_COMPRESS\_CYCLES = 0}) and the full cycle of section~\ref{th:round} runs. The difference from it is now small: the module stage is skipped on correct seeds anyway, so a full round differs only by mining, body optimisation, rewriting and thinning. The compression mode is kept for comparison.
+
+\subsection{Parameters}
+
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+parameter & meaning & value\\
+\midrule
+exact synthesis threshold & largest support for SAT & 5\\
+exact synthesis time & per group & 60~s\\
+$B_0$ & generation budget for the full table & $10^6$ (IWLS: $8 \cdot 10^6$)\\
+$B_{\min}$ & smallest subproblem budget & $10^5$\\
+grouping & outputs with the same support together & yes\\
+output chain & \texttt{EE\_DECOMPOSE\_CHAIN} & 0 (was 1)\\
+chain time & patch per output and windows in compression & 20~s\\
+Shannon decomposition & \texttt{EE\_DECOMPOSE\_SHANNON} & 0 (was 1)\\
+seed for half of the runs only & \texttt{EE\_DECOMPOSE\_HALF} & 1\\
+Shannon leaf & largest support for an exact cofactor & 4\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Test plan}
+
+\begin{enumerate}[label=\arabic*.]
+  \item ex60: output 2 separately, merging, rounds; compare with a run without decomposition by time to the first solution and by final cost (record 67, ABC 75). The run with decomposition gave 64 AND (section~\ref{rs:iwls}); there was no run without decomposition for comparison.
+  \item IWLS tasks with different output supports (for example ex50--60) and tasks with $n = 15$--16 where the supports are smaller than 14.
+  \item Control on tasks with one support for all outputs: decomposition by outputs should change nothing, and the Shannon seed should be compared with the first solution of a usual round by cost and time.
+  \item The output chain against independent groups on the same tasks: seed cost, time and final cost. On MUL4 the chain gave 75 AND in 7.4~min.
+\end{enumerate}
+
+\section{Module mining}\label{th:mining}
+
+Mining searches the found circuits for repeated pieces and turns them into library modules. Figure~\ref{th:fig:mineflow} shows the whole path: windows are cut from the circuits, each window gets a signature of its function, equal signatures are counted together, and the most useful functions become modules.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  st/.style={draw,rounded corners=3pt,fill=boxbg,minimum height=11mm,minimum width=22mm,font=\small,align=center},
+  lbl/.style={font=\scriptsize,text=black!65,align=center}]
+  \node[st] (c) at (0,0) {round\\circuits};
+  \node[st] (w) at (3.2,0) {windows\\(cuts, groups)};
+  \node[st] (s) at (6.4,0) {function\\signature};
+  \node[st] (p) at (9.6,0) {patterns:\\$C$, $R$, body};
+  \node[st] (g) at (12.8,0) {$\mathrm{gain}_{\text{in}} > 0$:\\up to 3 modules};
+  \draw[->] (c) -- (w); \draw[->] (w) -- (s); \draw[->] (s) -- (p); \draw[->] (p) -- (g);
+  \node[lbl] at (1.6,-0.85) {correct\\and 4 best};
+  \node[lbl] at (4.8,-0.85) {convex,\\up to 16 bits};
+  \node[lbl] at (8.0,-0.85) {FNV-1a key};
+  \node[lbl] at (11.2,-0.85) {no\\overlap};
+\end{tikzpicture}
+\caption{Mining in \texttt{ee\_mine\_stage}.}
+\label{th:fig:mineflow}
+\end{figure}
+
+\subsection{Windows}\label{th:windows}
+
+A \textbf{window} is a set $W$ of netlist nodes. Its \emph{leaves} are the bits of signals outside $W$ that nodes of $W$ read; its \emph{roots} are the output bits of nodes of $W$ that are read by nodes outside $W$ or by circuit outputs. A window defines a function from leaves to roots and can become a module. Windows are collected in two ways.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  g/.style={circle,draw,minimum size=18pt,inner sep=0pt,font=\small},
+  gw/.style={g,fill=accent!15},
+  leaf/.style={circle,draw=blue!60!black,thick,minimum size=16pt,inner sep=0pt,font=\small}]
+  \node[leaf] (a) at (0,1.2) {$a$};
+  \node[leaf] (b) at (0,0) {$b$};
+  \node[leaf] (c) at (0,-1.2) {$c$};
+  \node (d) at (3.2,-2.0) {$d$};
+  \node (e) at (3.4,2.4) {$e$};
+  \node[gw] (n1) at (1.6,0.75) {$n_1$};
+  \node[gw] (n2) at (1.6,-0.75) {$n_2$};
+  \node[gw,draw=accent!80!black,very thick] (n3) at (3.2,0) {$n_3$};
+  \node[g] (n4) at (4.8,-0.6) {$n_4$};
+  \node[g] (n5) at (4.8,1.6) {$n_5$};
+  \node (y1) at (6.2,-0.6) {$y_1$};
+  \node (y2) at (6.2,1.6) {$y_2$};
+  \draw[->] (a) -- (n1); \draw[->] (b) -- (n1);
+  \draw[->] (b) -- (n2); \draw[->] (c) -- (n2);
+  \draw[->] (n1) -- (n3); \draw[->] (n2) -- (n3);
+  \draw[->] (n3) -- (n4); \draw[->] (d) -- (n4);
+  \draw[->,thick,accent!80!black] (n1) to[out=60,in=180] (n5);
+  \draw[->] (e) -- (n5);
+  \draw[->] (n4) -- (y1); \draw[->] (n5) -- (y2);
+  \begin{scope}[on background layer]
+    \node[draw=accent,dashed,rounded corners,fit=(n1)(n2)(n3),inner sep=5pt] {};
+  \end{scope}
+  \node[font=\scriptsize,text=accent!80!black] at (1.0,-1.8) {window $W = \{n_1, n_2, n_3\}$};
+  \node[font=\scriptsize,align=left,anchor=west] at (7.0,0.5) {leaves: $a, b, c$ (blue)\\roots: $n_3$ (read by $n_4$)\\\phantom{roots: }$n_1$ (read by $n_5$)\\window function: 3 bits $\to$ 2 bits};
+\end{tikzpicture}
+\caption{A window, its leaves and roots. Node $n_1$ is a root because node $n_5$ outside the window needs its output. A module in place of $W$ would have 3 inputs and 2 outputs.}
+\label{th:fig:window}
+\end{figure}
+
+\textbf{Cuts} (on nodes whose ports all have width 1). A cut of node $v$ is a set of signals $L$ that every path from the circuit inputs to $v$ passes through. The cut sets are built bottom-up:
+\[
+  \mathcal{C}^*(s) = \big\{\{s\}\big\} \cup \mathcal{C}(s), \qquad
+  \mathcal{C}(v) = \Big\{\, L_1 \cup \dots \cup L_a \ :\ L_k \in \mathcal{C}^*(u_k),\ |L_1 \cup \dots \cup L_a| \le 4 \,\Big\},
+\]
+where $u_1, \dots, u_a$ are the inputs of node $v$, and $\mathcal{C}(s) = \varnothing$ for a problem input. This is the standard $k$-cut enumeration (Cong, Wu, Ding, 1999). Dominated cuts are removed from the set: a cut that contains another cut of the same node is redundant. Up to 24 cuts are kept per node, the first non-dominated ones in construction order. There is no quality estimate as in ABC priority cuts (Mishchenko et al., 2007). A window is built from one root $(v, p)$ and its cut, or from two roots that share a cut, such as the sum and carry of an FA. The window nodes are the cone between the roots and the leaves. A window is rejected if the cone reaches a problem input outside the cut, if it has fewer than 3 nodes, or if more than 2 bits leave it.
+
+\begin{example}[: cuts of the circuit in Fig.~\ref{th:fig:window}]
+The formula reads as follows: a node's cut is assembled from the cuts of its inputs, and each input can either be ``stopped'' (take the signal itself) or ``passed through'' (take one of its cuts).
+
+\begin{center}
+\small
+\begin{tabular}{@{}lllcl@{}}
+\toprule
+node & inputs & cuts $\mathcal{C}(v)$ & nodes in cone & window\\
+\midrule
+$n_1$ & $a, b$ & $\{a, b\}$ & 1 & no, fewer than 3 nodes\\
+$n_2$ & $b, c$ & $\{b, c\}$ & 1 & no\\
+$n_3$ & $n_1, n_2$ & $\{n_1, n_2\}$ & 1 & no\\
+ & & $\{n_1, b, c\}$ & 2 & no\\
+ & & $\{a, b, n_2\}$ & 2 & no\\
+ & & $\{a, b\} \cup \{b, c\} = \{a, b, c\}$ & 3 & yes, the window of Fig.~\ref{th:fig:window}\\
+$n_4$ & $n_3, d$ & $\{n_3, d\}$, $\{n_1, n_2, d\}$ & 1, 2 & no\\
+ & & $\{n_1, b, c, d\}$, $\{a, b, n_2, d\}$ & 3, 3 & yes\\
+ & & $\{a, b, c, d\}$ & 4 & yes\\
+\bottomrule
+\end{tabular}
+\end{center}
+The third cut of $n_3$ shows why the union is needed: signal $b$ belongs to both input cuts but enters the result once, and the cut has 3 leaves instead of 4. None of these cuts contains another cut of the same node, so nothing is removed.
+\end{example}
+
+\textbf{Groups} (only on circuits with modules). Pairs of directly connected nodes, and triples in which at least two of the three pairs are connected. Bus grouping applies here: adjacent leaf bits from one source port become one input port of width $>1$, and root bits are grouped into output ports following the circuit ports. This way a multiplier cell receives an input as one bus.
+
+\textbf{Convexity.} A window $W$ can be replaced by one node only if no path leaves $W$ and comes back into it:
+\[
+  \nexists\ u \notin W\colon\ W \rightsquigarrow u \rightsquigarrow W.
+\]
+Otherwise the new node would read a signal $u$ that itself depends on this node, and a cycle would form (Fig.~\ref{th:fig:convex}). The check is a single pass in topological order: a node outside $W$ is reachable from $W$ if at least one of its inputs comes from $W$ or from a reachable node; the window is rejected if a reachable node is the source of a leaf.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\small},
+  gw/.style={g,fill=accent!15}]
+  \node[gw] (u) at (0,0) {$u$};
+  \node[g] (z) at (1.8,0.9) {$z$};
+  \node[gw] (w) at (3.6,0) {$w$};
+  \node (x) at (-1.5,0) {$x$};
+  \node (y) at (5.0,0) {$y$};
+  \draw[->] (x) -- (u);
+  \draw[->] (u) -- (z);
+  \draw[->] (z) -- (w);
+  \draw[->] (u) -- (w);
+  \draw[->] (w) -- (y);
+  \begin{scope}[on background layer]
+    \node[draw=accent,dashed,rounded corners,fit=(u)(w),inner sep=6pt] {};
+  \end{scope}
+  \node[font=\scriptsize,text=accent!80!black] at (1.8,-0.75) {window $W = \{u, w\}$};
+\end{tikzpicture}
+\caption{A non-convex window. The path $u \to z \to w$ leaves the window and comes back. A module in place of $W$ would have input $z$, and $z$ depends on the module output.}
+\label{th:fig:convex}
+\end{figure}
+
+\textbf{Size limits.} Up to 16 leaf bits (the module limit), up to 16 input ports, up to 8 output ports, up to 16 root bits. Each group of ports of equal width has at most 6 ports, and the product of the factorials of the group sizes is at most 720: this is the number of permutations the signature enumerates.
+
+\subsection{Signature}\label{th:signature}
+
+The same function must be recognised regardless of the order in which the window received its ports. The signature is a canonical form up to permutations of ports of equal width:
+\begin{enumerate}[label=\arabic*.]
+  \item input ports are sorted by width, widest first; ports of equal width form a group;
+  \item for each permutation $\pi$ within the groups (at most 720 in total) the body table is computed;
+  \item output ports are ordered by width, widest first, and on ties lexicographically by table;
+  \item over all $\pi$ the lexicographically smallest combined table is taken;
+  \item the key is an FNV-1a hash of the port count, the widths in canonical order and the canonical table.
+\end{enumerate}
+The table of one output is stored as a number: bit $t$ of the number is the output value in row $t$, and input 0 is the least significant bit of the row index. ``Lexicographically smaller'' means: the numbers of the first output are compared, on a tie those of the second, and so on.
+
+\begin{example}[: one function, three input orders]
+The window computes ``input $p$ and (input $q$ or input $r$)''. All three inputs are one bit wide, so they are in one group, and $3! = 6$ permutations are enumerated. The table depends only on the position that input $p$ lands in:
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+position of $p$ & function in canonical variables & rows with a one & table\\
+\midrule
+$x_0$ & $x_0 \wedge (x_1 \lor x_2)$ & 3, 5, 7 & \hex{A8}\\
+$x_1$ & $x_1 \wedge (x_0 \lor x_2)$ & 3, 6, 7 & \hex{C8}\\
+$x_2$ & $x_2 \wedge (x_0 \lor x_1)$ & 5, 6, 7 & \hex{E0}\\
+\bottomrule
+\end{tabular}
+\end{center}
+The smallest table is \hex{A8}, so the canonical order puts $p$ at position 0. However a window in another circuit numbers these three signals, it gets the same table \hex{A8} and the same key. The order that gave the minimum is stored: it says which window signal connects to which module input.
+\end{example}
+
+The window size limits guarantee a complete enumeration: groups of up to 6 ports and at most 720 permutations. Then two windows with the same function up to a permutation of equal-width ports have the same key. For a body outside these limits the enumeration stops at the 720th permutation, groups of more than 6 ports are not permuted, and the form becomes \emph{semi-canonical}: equal keys imply equivalence (up to a collision of the 64-bit hash), while different keys do not rule out equivalence. The canonical port order is stored with the body so that each occurrence can be connected to the module correctly.
+
+\textbf{Inversions (NPN classes).} In an AIG an inversion on an edge is free, so functions that differ only by negation of some inputs and outputs cost the same and should be one module: a half adder and a ``half subtractor'' $(x_0 \bar x_1, \overline{x_0 \oplus x_1})$, AND and NOR, a multiplexer with an inverted output. A full enumeration of $2^{n+m}$ polarities together with the permutations for 6 inputs would give tens of thousands of variants per window. Exact NPN canonical forms are computed in exactly this way, by enumerating $n!\,2^{n+1}$ transformations or by pruning that enumeration (Debnath, Sasao, 2004). Here the polarity is chosen by a rule that does not depend on the permutations. This is a known signature heuristic: output phase by the number of ones, input phase by cofactor balance (Abdollahi, Pedram, 2008; Huang et al., 2013):
+\begin{enumerate}[label=\arabic*.]
+  \item \emph{Output.} For a one-bit output $f_j$ the weight $|f_j|$, the number of rows with a one, is computed. It does not change under permutations and negations of inputs. If $|f_j| > R/2$, the output is inverted, so the canonical output has no more ones than zeros.
+  \item \emph{Input.} For a one-bit input $x_i$ the cofactor balance over the already normalised outputs is computed,
+  \[
+    \delta_i = \sum_j \big(|f_j \wedge x_i| - |f_j \wedge \bar x_i|\big).
+  \]
+  Negating other inputs only permutes rows within the cofactors and leaves $\delta_i$ unchanged, while negating $x_i$ itself flips the sign. If $\delta_i < 0$, the input is inverted.
+  \item \emph{Ties.} If $|f_j| = R/2$ or $\delta_i = 0$, the rule does not determine the polarity. Then both polarities of such a port are enumerated, and the lexicographic minimum of the table decides, as for permutations. The enumeration covers at most 4 tied outputs and, for each combination of them, at most 4 tied inputs, that is, up to $2^4 \cdot 2^4$ variants per permutation. Tied ports beyond these 4 stay uninverted, and the form is then semi-canonical in the sense above.
+\end{enumerate}
+
+\begin{example}[: AND, OR, NOR and $x_0 \bar x_1$ give one key]
+Four two-input functions, $R = 4$ rows, $|f| \le 2$ means ``do not invert the output''.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lllllll@{}}
+\toprule
+function & table & $|f|$ & output & $\delta_0$ & $\delta_1$ & after inversions\\
+\midrule
+$x_0 \wedge x_1$ & \hex{8} & 1 & as is & $+1$ & $+1$ & $x_0 \wedge x_1$, \hex{8}\\
+$x_0 \wedge \bar x_1$ & \hex{2} & 1 & as is & $+1$ & $-1$ & invert $x_1$: \hex{8}\\
+$\bar x_0 \wedge \bar x_1$ (NOR) & \hex{1} & 1 & as is & $-1$ & $-1$ & invert both: \hex{8}\\
+$x_0 \lor x_1$ & \hex{E} & 3 & invert: \hex{1} & $-1$ & $-1$ & invert both: \hex{8}\\
+\bottomrule
+\end{tabular}
+\end{center}
+For OR, $\delta_i$ is computed after the output inversion, that is, for NOR. All four windows get table \hex{8} and one key, so the library will have one module, and each occurrence remembers its inversions.
+\end{example}
+
+Only one-bit ports can be inverted: a bus reference has no inversion. So the equivalence class here is narrower than NPN: bits inside a bus are not permuted, and neither are ports of different widths. An inversion flag is stored for each port. During rewriting, a window $W$ and a module $M$ with the same key reduce to one canonical form, so the module input at canonical position $j$ gets the window input at the same position with inversion $p_W \oplus p_M$, and the window output is taken from the module output with inversion $o_W \oplus o_M$. The full-table check after replacement remains. In the NAND metric an inversion costs a gate, so polarity normalisation is disabled there.
+
+\subsection{Counting occurrences}
+
+The windows of a circuit are sorted the same way as for rewriting: by size, largest first, and on ties by the smallest node index. For each window whose key is not yet in the library:
+\begin{enumerate}[label=\arabic*.]
+  \item find or create a pattern with this key;
+  \item if the window nodes overlap windows already counted for this pattern in this circuit, skip it;
+  \item otherwise increase $C$ (the number of occurrences) by 1, and $R$ (the number of circuits containing the pattern) by 1 if this is the first occurrence in this circuit;
+  \item if the window is cheaper than the stored pattern body, store its body in canonical port order.
+\end{enumerate}
+Mining covers flat circuits that are correct or among the 4 best by $(c, w)$, and block circuits with modules that are correct or belong to the same 4 runs. A module computes its function correctly regardless of which circuit it was cut from, so an incorrect circuit is also a valid source. This way the library grows even before the first solution of the problem.
+
+\subsection{Module gain}\label{th:gain}
+
+Let a function $g$ have cost $w$ and $C$ non-overlapping occurrences. If the circuits are described through $g$, each occurrence is replaced by one node, and $g$ itself is described once. The description shrinks by
+\[
+  \mathrm{gain}(C, w) = C w - (C + w) = C\,(w - 1) - w.
+\]
+This is an estimate of description compression under the MDL principle, as in the search for repeated subgraphs (Cook, Holder, 1994).
+This formula counts 16 runs that found the same answer as 16 repeats, and then a piece of the answer that occurs exactly once in each solution looks useful. So repeats are counted only within a solution: one occurrence is subtracted for each of the $R$ circuits,
+\[
+  \mathrm{gain}_{\text{in}}(g) = (C - R)\,(w - 1) - w.
+\]
+
+\textbf{Examples.} An FA in ADD4 solutions occurs 4 times in each of 16, so $C = 64$, $R = 16$. In NAND ($w = 9$) $\mathrm{gain}_{\text{in}} = 48 \cdot 8 - 9 = 375$, in AIG ($w = 7$) $48 \cdot 6 - 7 = 281$. Module M7 from the 2×2 multiplier solutions (8 NAND) occurs exactly once in each solution: $C = R$, $\mathrm{gain}_{\text{in}} = -8 < 0$, and the module is not added. It is a piece of the answer: it does not repeat in other problems.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrl@{}}
+\toprule
+pattern & $w$ & $C$ & $R$ & $\mathrm{gain}$ & $\mathrm{gain}_{\text{in}}$ & decision\\
+\midrule
+FA in ADD4, NAND & 9 & 64 & 16 & $64 \cdot 8 - 9 = 503$ & $48 \cdot 8 - 9 = 375$ & add\\
+FA in ADD4, AIG & 7 & 64 & 16 & $64 \cdot 6 - 7 = 377$ & $48 \cdot 6 - 7 = 281$ & add\\
+M7 in MUL2, NAND & 8 & 16 & 16 & $16 \cdot 7 - 8 = 104$ & $0 \cdot 7 - 8 = -8$ & no\\
+M70 in ex50, AIG & 3 & 43 & 31 & $43 \cdot 2 - 3 = 83$ & $12 \cdot 2 - 3 = 21$ & add\\
+M71 in ex50, AIG & 3 & 37 & 30 & $37 \cdot 2 - 3 = 71$ & $7 \cdot 2 - 3 = 11$ & add\\
+M72 in ex50, AIG & 3 & 33 & 31 & $33 \cdot 2 - 3 = 63$ & $2 \cdot 2 - 3 = 1$ & add\\
+\bottomrule
+\end{tabular}
+\caption{Pattern gain. The ex50 rows are taken from the first-round log. Plain $\mathrm{gain}$ would also add M7; $\mathrm{gain}_{\text{in}}$ rejects it.}
+\label{th:tab:gain}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.78\textwidth, height=6.2cm,
+  xlabel={$C - R$, repeats within solutions}, ylabel={$\mathrm{gain}_{\text{in}}$},
+  xmin=0, xmax=50, ymin=-30, ymax=440,
+  grid=major, grid style={black!10},
+  legend pos=north west, legend style={font=\scriptsize},
+  tick label style={font=\scriptsize}, label style={font=\small}]
+  \addplot[domain=0:50,samples=2,thick,black!50] {x*2-3};
+  \addplot[domain=0:50,samples=2,thick,accent!80!black] {x*6-7};
+  \addplot[domain=0:50,samples=2,thick,dashed,blue!60!black] {x*8-9};
+  \addplot[domain=0:50,samples=2,black!40,densely dotted] {0};
+  \addplot[only marks,mark=*,mark size=2pt,black] coordinates {(12,21) (7,11) (2,1) (48,281) (48,375) (0,-8)};
+  \legend{$w = 3$, $w = 7$, $w = 9$}
+  \node[font=\scriptsize,anchor=south east] at (axis cs:48,281) {FA, AIG};
+  \node[font=\scriptsize,anchor=south east] at (axis cs:48,375) {FA, NAND};
+  \node[font=\scriptsize,anchor=south west] at (axis cs:12,21) {M70};
+  \node[font=\scriptsize,anchor=south west] at (axis cs:0.5,-8) {M7};
+\end{axis}
+\end{tikzpicture}
+\caption{$\mathrm{gain}_{\text{in}}$ grows linearly with the number of repeats, and a more expensive module has a steeper line. Any module needs at least two repeats within solutions: at $C - R = 1$ the result is $(w - 1) - w = -1$.}
+\label{th:fig:gain}
+\end{figure}
+
+\textbf{Selection.} Each round adds up to 3 modules with $\mathrm{gain}_{\text{in}} > 0$ in decreasing order. The first slot goes to the best hierarchical pattern (its body contains modules), if there is one: by $\mathrm{gain}_{\text{in}}$ it competes with small modules of a very different size, and it is the one that builds the library levels.
+
+\section{Exact synthesis via SAT}\label{th:sat}
+
+Evolution finds circuits but does not prove that no smaller ones exist. For small problems the minimum is checked with SAT: for each $k$ a formula $\Phi_k$ is built that is satisfiable when a circuit of $k$ gates of a given kind exists. The formulas are solved by CaDiCaL through python-sat (\texttt{tools/ee\_exact.py} for NAND, \texttt{tools/ee\_exact\_aig.py} for AIG). The encoding belongs to the family of Kojevnikov, Kulikov, Yaroslavtsev (2009) and Knuth (TAOCP 4A, 7.1.2); in the survey by Haaswijk et al. (2020) it is the SSV encoding (one selection variable per input pair), here with a fixed AND operator and input polarities.
+
+The idea in plain words. The SAT solver receives an ``empty'' circuit of $k$ gates in which it is unknown what is connected to what. Boolean variables describe two kinds of unknowns: where each gate is connected and what value each gate has in each row of the table. Clauses link these variables so that any solution is a real circuit that computes the required table. If a solution exists, the circuit is read from it. If the solver proves that there is no solution (UNSAT), no circuit of $k$ gates exists.
+
+\subsection{Variables}
+
+The circuit has $n$ inputs, $k$ gates and $m$ outputs; signals are numbered $0, \dots, n + k - 1$, and gate $i$ is signal $n + i$. For row $t$ the value of input $j$ is known: $v_{j,t} = \lfloor t/2^j \rfloor \bmod 2$.
+\begin{itemize}
+  \item $x_{i,t}$: the value of gate $i$ in row $t$, $kR$ variables;
+  \item $s_{i,o}$: gate $i$ has input option $o$. In NAND an option is a pair $(j, l)$ with $j \le l < n + i$; in AIG a quadruple $(j, l, p, q)$ with $j < l < n + i$ and polarities $p, q$, so $|O_i| = 4\binom{n+i}{2}$;
+  \item $o_{h,\cdot}$: the choice of source for output $h$. In NAND this is a gate $i < k$; in AIG any signal with a polarity, $2(n + k)$ options.
+\end{itemize}
+
+\subsection{Constraints}
+
+\textbf{Exactly one option} per gate and per output. Sequential counter encoding (Sinz) for $N$ literals $z_1, \dots, z_N$ with auxiliaries $a_1, \dots, a_{N-1}$:
+\[
+  (z_1 \lor \dots \lor z_N),\quad (\bar z_1 \lor a_1),\quad
+  (\bar z_i \lor a_i),\ (\bar a_{i-1} \lor a_i),\ (\bar z_i \lor \bar a_{i-1})\ \ (1 < i < N),\quad
+  (\bar z_N \lor \bar a_{N-1}).
+\]
+This is $O(N)$ clauses instead of $N(N-1)/2$ with pairwise encoding; at $k = 10$ in DIV2 a gate has hundreds of options, and pairwise encoding made the formula several times larger. The auxiliary $a_i$ means ``there is already a one among $z_1, \dots, z_i$''; the clause $(\bar z_i \lor \bar a_{i-1})$ forbids a second one.
+
+\begin{center}
+\small
+\begin{tabular}{@{}rrrl@{}}
+\toprule
+$N$ & counter, $3N - 3$ & pairwise, $\binom{N}{2} + 1$ & where it occurs\\
+\midrule
+4 & 9 & 7 & first gate, $n = 2$\\
+24 & 69 & 277 & first gate, $n = 4$\\
+420 & 1\,257 & 87\,991 & last gate of POP4 at $k = 12$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Gate semantics.} For an option $o = (j, l, p, q)$ in AIG let $a = v_{j,t} \oplus p$, $b = v_{l,t} \oplus q$. The requirement $s_{i,o} \to (x_{i,t} \leftrightarrow a \wedge b)$ gives three clauses:
+\[
+  (\bar s_{i,o} \lor \bar x_{i,t} \lor a),\qquad (\bar s_{i,o} \lor \bar x_{i,t} \lor b),\qquad (\bar s_{i,o} \lor x_{i,t} \lor \bar a \lor \bar b).
+\]
+If $a$ or $b$ is a known input constant, the clauses simplify: with $a = 0$ only $(\bar s_{i,o} \lor \bar x_{i,t})$ remains, with $a = 1$ the literal $a$ disappears. For NAND it is analogous with $x \leftrightarrow \neg(a \wedge b)$: $(\bar s \lor x \lor a)$, $(\bar s \lor x \lor b)$, $(\bar s \lor \bar x \lor \bar a \lor \bar b)$. In AIG pairs with $j = l$ are not needed: $s \wedge s = s$ and $s \wedge \bar s = 0$ do not appear in a minimal circuit. There is one exception: a constant output. The model has no constant source, so such an output would cost 2 gates instead of 0; this is a model assumption, like the NAND restriction below.
+
+\textbf{Outputs.} For option $(u, \pi)$ of output $h$ and each row $t$: $o_{h,(u,\pi)} \to (v_{u,t} \oplus \pi = f_h(t))$, one clause of two literals. If $u$ is an input, the clause is either satisfied or forbids the option entirely.
+
+\begin{example}[: encoding $f = x_0 \wedge \bar x_1$ at $k = 1$ (AIG)]
+Table: $n = 2$, $R = 4$, $f(t) = 0, 1, 0, 0$ for $t = 0, 1, 2, 3$ (row $t = 1$ means $x_0 = 1$, $x_1 = 0$).
+
+\textbf{Variables.} Gate values $x_{0,0}, \dots, x_{0,3}$ (4 variables). Gate options: only the pair $(0, 1)$ with four polarities, $s_{00}, s_{01}, s_{10}, s_{11}$, where the index is $(p, q)$ (4 variables). Output options: signal $u \in \{0, 1, 2\}$ with polarity $\pi$, 6 in total. Counter auxiliaries: $3 + 5 = 8$. In total 22 variables.
+
+\textbf{Semantic clauses for option $s_{01}$} ($a = x_0$, $b = \bar x_1$). Substitute the known input values in each row:
+\begin{center}
+\small
+\begin{tabular}{@{}cccccl@{}}
+\toprule
+$t$ & $x_0$ & $x_1$ & $a$ & $b$ & remaining clauses\\
+\midrule
+0 & 0 & 0 & 0 & 1 & $(\bar s_{01} \lor \bar x_{0,0})$\\
+1 & 1 & 0 & 1 & 1 & $(\bar s_{01} \lor x_{0,1})$\\
+2 & 0 & 1 & 0 & 0 & $(\bar s_{01} \lor \bar x_{0,2})$\\
+3 & 1 & 1 & 1 & 0 & $(\bar s_{01} \lor \bar x_{0,3})$\\
+\bottomrule
+\end{tabular}
+\end{center}
+If $s_{01} = 1$, these four clauses fix the gate values to $(0, 1, 0, 0)$.
+
+\textbf{Output clauses.} Output from the gate without inversion, $o_{(2,0)}$: $(\bar o_{(2,0)} \lor \bar x_{0,0})$, $(\bar o_{(2,0)} \lor x_{0,1})$, $(\bar o_{(2,0)} \lor \bar x_{0,2})$, $(\bar o_{(2,0)} \lor \bar x_{0,3})$. An output taken directly from input $x_0$ disagrees with $f$ in row 3, so a single clause $(\bar o_{(0,0)})$ remains: the option is forbidden entirely. In the same way $\bar x_0$, $x_1$ and $\bar x_1$ are forbidden.
+
+\textbf{Solution.} The solver sets $s_{01} = 1$, $o_{(2,0)} = 1$, $x_{0,\cdot} = (0, 1, 0, 0)$. Decoding gives a circuit of one gate $x_0 \wedge \bar x_1$. There is no circuit without gates: the output would have to be an input, and all such options are forbidden.
+\end{example}
+
+\textbf{Size check.} For MUL2 in AIG at $k = 1$: $n = 4$, $R = 16$, $m = 4$, so $kR = 16$ value variables, $4\binom{4}{2} = 24$ gate options, $4 \cdot 2 \cdot 5 = 40$ output options and $23 + 4 \cdot 9 = 59$ counter auxiliaries, 139 in total, as the tool reports.
+
+\subsection{Symmetry breaking}\label{th:symmetry}
+
+Without additional constraints one circuit has $k!$ encodings with different gate orders, and the solver goes through all of them when proving UNSAT. So three constraints are added:
+\begin{enumerate}[label=(S\arabic*)]
+  \item \emph{every gate is used}: gate $i$ is read by an output or a later gate, one clause over all corresponding selection variables;
+  \item \emph{no two identical gates}: $(\bar s_{i,o} \lor \bar s_{i',o})$ for $i < i'$;
+  \item \emph{ordering of independent neighbours}: if gate $i + 1$ does not read gate $i$, then the option index of gate $i$ in a fixed order $\mathrm{ord}$ is smaller than the option index of gate $i + 1$.
+\end{enumerate}
+
+\begin{example}[: two encodings of XOR]
+XOR in AIG has 3 gates: $g_a = x_0 \wedge \bar x_1$, $g_b = \bar x_0 \wedge x_1$, output $\overline{\bar g_a \wedge \bar g_b}$. Gates $g_a$ and $g_b$ are independent, so without S3 the formula has two encodings of the same circuit:
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+encoding & gate 0 & gate 1\\
+\midrule
+first & $(0, 1, p{=}0, q{=}1)$ & $(0, 1, p{=}1, q{=}0)$\\
+second & $(0, 1, p{=}1, q{=}0)$ & $(0, 1, p{=}0, q{=}1)$\\
+\bottomrule
+\end{tabular}
+\end{center}
+S3 allows only the encoding where the option index of gate 0 is smaller, that is, one of the two. For $k$ independent gates there are $k!$ such encodings, and S3 keeps one.
+\end{example}
+
+These are the constraints of Kojevnikov et al. (2009) and Knuth, named as in Haaswijk et al. (2020): S1 is ``use all steps'', S2 a special case of ``no reapplication'', S3 ``co-lexicographically ordered steps''. In both implementations the options that read signal $n + i$ have indices larger than all options of gate $i$. So S3 is equivalent to strict growth $\mathrm{ord}(o_i) < \mathrm{ord}(o_{i+1})$ for all adjacent pairs, and S2 for neighbours follows from it. S3 is encoded with pairwise clauses $(\bar s_{i,o} \lor \bar s_{i+1,o'})$, $O(|O_i|\,|O_{i+1}|)$ of them; in \texttt{ee\_local.h} S3 is disabled if $|O_i|\,|O_{i+1}| > 2 \cdot 10^6$. According to the measurements of Haaswijk et al., the choice of symmetry breaking changes the run time by up to 72 times, and more constraints are not always faster.
+
+\textbf{Theorem} (lower bound). Let $\Phi_k$ be unsatisfiable for all $k \le K$. Then no circuit with at most $K$ gates exists.
+
+\emph{Proof.} Suppose a minimal circuit has $k^* \le K$ gates. In a minimal circuit every gate is used (otherwise it could be removed) and there are no two identical gates (otherwise one could be replaced by the other), so S1 and S2 hold. Among all circuits of $k^*$ gates that compute $f$, take the one whose option sequence $(\mathrm{ord}(o_0), \dots, \mathrm{ord}(o_{k^*-1}))$ is lexicographically smallest. If S3 is violated for a pair $i, i + 1$, the gates are independent and $\mathrm{ord}(o_{i+1}) < \mathrm{ord}(o_i)$ (equality is excluded by S2), so they can be swapped: option $o_{i+1}$ refers only to signals with index less than $n + i$, so it is admissible at position $i$, and the circuit function does not change. References of later gates to these two signals are renamed, but the first $i$ positions are unchanged, and position $i$ holds a smaller number. The new sequence is lexicographically smaller, which contradicts the choice. Hence this circuit satisfies S1--S3, and $\Phi_{k^*}$ is satisfiable, which contradicts the assumption. \hfill\rule{0.7ex}{0.7ex}
+
+The proof relies on minimality: for $k > k^*$ a circuit of $k$ gates may violate S1 and S2, so $\Phi_k$ can be unsatisfiable even though a circuit of $k$ gates exists. Therefore $k$ is enumerated upward from 1, and the first satisfiable $k$ is the minimum. Starting from a large $k$ and going down gives no proof: an unsatisfiable $\Phi_k$ on the way down says nothing about smaller $k$.
+
+In the NAND encoding an output is taken only from a gate. This is a model assumption: if an output equals an input, the minimum in the model is two gates larger than the true one. Multipliers and dividers have no such output.
+
+\textbf{How the time grows.} Fig.~\ref{th:fig:sattime} collects measurements from the results section. With each step of $k$ the time grows several times, and the factor itself grows. On DIV2 in AIG the most expensive step was the last UNSAT before the minimum: $k = 10$ took 7\,664~s, while the satisfiable $k = 11$ took only 285~s.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.85\textwidth, height=7cm,
+  ymode=log, log basis y=10,
+  xlabel={$k$, number of gates}, ylabel={solve time, s},
+  xmin=5.5, xmax=15.5, ymin=0.1, ymax=20000,
+  xtick={6,...,15},
+  grid=major, grid style={black!10},
+  legend pos=north west, legend style={font=\scriptsize,cells={anchor=west}},
+  tick label style={font=\scriptsize}, label style={font=\small}]
+  \addplot[thick,accent!80!black,mark=*] coordinates {(6,0.2) (7,0.8) (8,7.6) (9,167) (10,7664) (11,285)};
+  \addplot[thick,blue!60!black,mark=square*] coordinates {(6,0.2) (7,2.0) (8,11)};
+  \addplot[thick,orange!80!black,mark=triangle*] coordinates {(6,0.4) (7,1.7)};
+  \addplot[thick,dashed,blue!60!black,mark=square] coordinates {(11,5.3) (12,28) (13,147)};
+  \addplot[thick,dashed,accent!80!black,mark=o] coordinates {(13,47) (14,369) (15,1648)};
+  \addplot[only marks,mark=o,mark size=5pt,black] coordinates {(11,285) (8,11) (7,1.7) (13,147) (15,1648)};
+  \addplot[domain=5.5:15.5,samples=2,densely dotted,black!50] {60};
+  \addplot[domain=5.5:15.5,samples=2,densely dotted,black!50] {3600};
+  \legend{DIV2 AIG, MUL2 AIG, FA AIG, MUL2 NAND, DIV2 NAND, SAT (minimum)}
+  \node[font=\scriptsize,black!60,anchor=south east] at (axis cs:15.4,60) {1 min};
+  \node[font=\scriptsize,black!60,anchor=south east] at (axis cs:15.4,3600) {1 h};
+\end{axis}
+\end{tikzpicture}
+\caption{CaDiCaL time on $\Phi_k$, from the measurements in the results section. Circles mark the satisfiable $k$, that is, the minimum; all points to its left are UNSAT proofs. The time axis is logarithmic.}
+\label{th:fig:sattime}
+\end{figure}
+
+\subsection{Fences and partial DAGs}\label{th:fence}
+
+The formula $\Phi_k$ describes all circuits of $k$ gates at once. Haaswijk, Soeken, Mishchenko, De Micheli (DAC 2018; IEEE TCAD 2020) split this space into families of topologies: a separate, smaller formula is built for each family, and the formulas are solved independently. Two kinds of families from these papers are described here: fences (\emph{fences}) and partial DAGs (\emph{partial DAGs}). Fences are implemented in \texttt{tools/ee\_exact\_fence.py}.
+
+\textbf{Levels.} Assign level 0 to the problem inputs, and to gate $i$ with inputs $j, l$ the level $\tau(i) = 1 + \max(\tau(j), \tau(l))$. The level is uniquely determined by the circuit, and each gate at level $t$ has at least one input at level $t - 1$.
+
+A \textbf{fence} of size $k$ is an ordered partition $F = (\lambda_1, \dots, \lambda_d)$, $\lambda_t \ge 1$, $\sum_t \lambda_t = k$: level $t$ holds $\lambda_t$ gates. Every circuit of $k$ gates has exactly one fence, because the levels are uniquely determined. There are exactly $\binom{k-1}{d-1}$ fences of depth $d$ (distribute $k - d$ gates over $d$ levels that already have one each), $\sum_d \binom{k-1}{d-1} = 2^{k-1}$ in total: for $k = 12$ this is 2048. The list is built recursively: choose $\lambda_1 \in \{1, \dots, k\}$ and list the fences of size $k - \lambda_1$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]},
+  g/.style={circle,draw,minimum size=17pt,inner sep=0pt,font=\scriptsize,fill=accent!15}]
+  \foreach \y/\l in {0/0,1/1,2/2} \node[font=\scriptsize,anchor=east,text=black!60] at (-0.5,\y) {level \l};
+  \foreach \y in {1,2} \draw[black!12] (-0.4,\y) -- (0.25,\y) (0.95,\y) -- (2.25,\y) (2.95,\y) -- (3.8,\y);
+  \node (x0) at (0.6,0) {$x_0$};
+  \node (x1) at (2.6,0) {$x_1$};
+  \node[g] (ga) at (0.6,1) {$g_a$};
+  \node[g] (gb) at (2.6,1) {$g_b$};
+  \node[g] (gc) at (1.6,2) {$g_c$};
+  \node (y) at (1.6,2.85) {$y$};
+  \draw[->] (x0) -- (ga); \draw[->,dashed,accent!70!black,thick] (x1) -- (ga);
+  \draw[->,dashed,accent!70!black,thick] (x0) -- (gb); \draw[->] (x1) -- (gb);
+  \draw[->,dashed,accent!70!black,thick] (ga) -- (gc); \draw[->,dashed,accent!70!black,thick] (gb) -- (gc);
+  \draw[->,dashed,accent!70!black,thick] (gc) -- (y);
+  \node[font=\scriptsize] at (1.6,-0.7) {XOR, fence $(2, 1)$};
+\end{tikzpicture}
+\caption{An XOR circuit laid out by levels. Level 1 has two gates and level 2 has one, so its fence is $(\lambda_1, \lambda_2) = (2, 1)$. A dashed edge carries an inversion.}
+\label{th:fig:xorlevels}
+\end{figure}
+
+\textbf{Formula for a fence.} Gates are numbered by level: first the $\lambda_1$ gates of level 1, then those of level 2, and so on. Let level $t$ correspond to signals $[b_t, b_{t+1})$, where $b_0 = 0$, $b_1 = n$, $b_{t+1} = b_t + \lambda_t$. A gate at level $t$ gets only options $(j, l, p, q)$ with $b_{t-1} \le l < b_t$ and $j < l$: the higher input lies at level $t - 1$, the lower one anywhere below. The other variables $s_{i,o}$ are not part of the formula. A gate at level $t$ keeps $|O_i| = 4 \sum_{l=b_{t-1}}^{b_t - 1} l$ options. An example for POP4 ($n = 4$) and $k = 12$: the last gate in $\Phi_{12}$ has $4\binom{15}{2} = 420$ options, while in fence $(3, 3, 3, 3)$ a gate at level 4 has $4(10 + 11 + 12) = 132$, and a gate at level 1 has $4\binom{4}{2} = 24$. Gate and output semantics are encoded the same way as in $\Phi_k$.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+POP4, $k = 12$, fence $(3, 3, 3, 3)$ & level 1 & level 2 & level 3 & level 4 & last gate in $\Phi_{12}$\\
+\midrule
+signals of higher input $l$ & $1..3$ & $4..6$ & $7..9$ & $10..12$ & $1..14$\\
+options per gate & 24 & 60 & 96 & 132 & 420\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Symmetry breaking within a fence.} A gate permutation that preserves the level order is possible only within a level, because gates of one level do not read each other. So S3 is replaced by strict growth $\mathrm{ord}(o_i) < \mathrm{ord}(o_{i+1})$ for neighbours on the same level, where $\mathrm{ord}$ is the option index in the list shared by the level. The constraint is encoded as a ladder: variable $g_r$ means ``the option index of gate $i + 1$ is at least $r$'', and the clauses $(\bar g_r \lor s_{i+1,r} \lor g_{r+1})$ and $(\bar s_{i,r} \lor g_{r+1})$ give $O(|O_i|)$ clauses instead of $O(|O_i|^2)$. S2 across levels holds automatically: two gates with the same inputs have the same level, and within a level strict growth forbids them. S1 remains: each gate is read by an output or by a gate at a higher level. Gates at the top level $d$ have no later gates, so each of them is an output.
+
+\textbf{Fence pruning.} Call an output nontrivial if its column is not a constant and is not equal to an input literal. Let $M'$ be the number of distinct nontrivial output columns up to complement. A minimal circuit has no two gates with the same function up to complement (the later one is replaced by the earlier one with an inversion), so at most $M'$ gates serve as outputs. This gives three rules, each of which holds for a minimal circuit:
+\begin{enumerate}[label=(F\arabic*)]
+  \item $\lambda_d \le M'$, because every gate at level $d$ is an output;
+  \item $\lambda_t \le 2\lambda_{t+1} + \sum_{u > t+1} \lambda_u + (M' - \lambda_d)$ for $t < d$: a gate at level $t$ is read by something above; a gate at level $t + 1$ can read two gates of level $t$, a gate at level $u > t + 1$ only one, because its other input lies at level $u - 1 \ne t$; the rest is covered by outputs, of which at most $M' - \lambda_d$ remain outside level $d$;
+  \item an output with support $s_h$ (the number of inputs it depends on) is taken from a gate at level at least $\lceil \log_2 s_h \rceil$, because a gate at level $t$ depends on at most $2^t$ inputs; hence $d \ge \max_h \lceil \log_2 s_h \rceil$, and output options from lower levels are removed from the fence formula.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.42cm]
+  \def\fence#1#2#3#4{%
+    \begin{scope}[xshift=#1 cm]
+      \foreach \lam [count=\lev] in {#2}
+        \foreach \j in {1,...,\lam}
+          \fill[#3] ({(\j-0.5*\lam-0.5)*0.32},\lev) circle (4pt);
+      \node[font=\scriptsize,align=center] at (0,-0.6) {#4};
+    \end{scope}}
+  \fence{0}{4}{black!25}{(4)\\F1}
+  \fence{1.75}{1,3}{black!25}{(1,3)\\F1}
+  \fence{3.5}{2,2}{black!25}{(2,2)\\F1}
+  \fence{5.25}{1,1,2}{black!25}{(1,1,2)\\F1}
+  \fence{7}{3,1}{orange!80!black}{(3,1)\\F2}
+  \fence{8.75}{2,1,1}{accent!80!black}{(2,1,1)\\kept}
+  \fence{10.5}{1,2,1}{accent!80!black}{(1,2,1)\\kept}
+  \fence{12.25}{1,1,1,1}{accent!80!black}{(1,1,1,1)\\kept}
+  \draw[->,black!40] (-1.0,0.6) -- (-1.0,4.6) node[above,font=\scriptsize] {level};
+\end{tikzpicture}
+\caption{All $2^{4-1} = 8$ fences of size $k = 4$; each dot is a gate, each row is a level. For a single output function ($M' = 1$) rule F1 requires one gate at the top level and removes the four grey fences. F2 removes $(3, 1)$: the three gates at level 1 must be read, and the single gate at level 2 reads only two. Three fences out of eight remain.}
+\label{th:fig:fences}
+\end{figure}
+
+For a single output function F1 gives $\lambda_d = 1$, and for $k = 12$ 667 fences out of 2048 remain (Haaswijk et al. get 719 when pruning only by the top two levels). For many outputs the rules are weaker: POP4 ($M' = 3$) at $k = 12$ has 1668 fences, SQR4 ($M' = 6$) 2003, ROL4 ($M' = 4$, $d \ge 3$) 1858.
+
+\textbf{Input symmetry.} Fences do not remove the symmetry of input renaming. Let $G$ be the group of input transformations $x_j \mapsto x_{\pi(j)} \oplus \sigma_j$ (a permutation with inversions) under which the set of output columns up to complement does not change. If circuit $C$ computes $f$, then circuit $\gamma(C)$, in which every reference to input $j$ with polarity $p$ is replaced by input $\pi(j)$ with polarity $p \oplus \sigma_j$, computes the same outputs up to permutation and inversions, that is, it is also a solution of the same cost. The levels do not change. The first gate of a fence has the smallest $\mathrm{ord}$ among the level-1 gates, and the level-1 option order is lexicographic in $(l, j, p, q)$. Choose $\gamma \in G$ for which this smallest option is smallest. Then it is the smallest in its orbit under $G$, and gate 0 needs to be allowed only such options. For POP4 $|G| = 24$ (all input permutations) and 3 of 24 options remain; for ROL4 $|G| = 32$ (data rotations, data mirroring together with inversion of $s_0$, inversion of all data, inversion of $s_1$; each of them permutes or inverts the outputs), and 7 of 60 remain. SQR4 has no symmetries. Computing $G$ enumerates all $2^n n!$ transformations; for $n = 6$ this is 46\,080 and takes a few seconds.
+
+\textbf{Why this is exact.} Let a minimal circuit have $k^* \le K$ gates. Its fence $F^*$ passes F1--F3, because these rules are derived from minimality. Order the gates by level, within a level by increasing $\mathrm{ord}$, and apply $\gamma$ from the previous paragraph; the resulting circuit is minimal, has the same fence and satisfies all constraints of the formula for $F^*$. Hence, if for each $k \le K$ every listed fence gave UNSAT, no circuit with at most $K$ gates exists. Individual fences prove only their own part: UNSAT for some of the fences says nothing about $k$. As for $\Phi_k$, the proof relies on minimality, so $k$ is enumerated bottom-up.
+
+\textbf{Partial DAGs.} A partial DAG fixes, for each gate, which of its inputs are other gates and which ones exactly; inputs coming from problem inputs remain free slots. For two-input gates the record is a sequence of pairs $(a_i, b_i)$, $a_i, b_i < i$, where 0 denotes a free slot. Gate $i$ has $1 + \binom{i}{2}$ options: both inputs free, or two distinct elements of $\{0, 1, \dots, i - 1\}$. In total there are $\prod_{i=1}^{k} \bigl(1 + \binom{i}{2}\bigr)$ records, for $k = 12$ this is $4{,}0 \cdot 10^{13}$. After removing isomorphic ones (Haaswijk et al. find them with nauty) and records that violate S1--S3, $2{,}76 \cdot 10^8$ partial DAGs remain for $k = 12$ and $1{,}5 \cdot 10^6$ for $k = 10$. The formula for a partial DAG contains only the value variables $x_{i,t}$, the choice of problem input for each free slot, and the polarities, so it is much smaller than the fence formula. The list is built by backtracking search, gate by gate, with pruning by the same rules. A partial DAG is also uniquely determined by the circuit up to isomorphism, so the exactness argument is the same. In the paper, on 1000 PDSD6 functions, partial DAGs gave a mean time of 3,6\,s against 20,7\,s for fences and 43,5\,s for SSV, but on FDSD8 and PDSD8 they were slower than fences: on hard functions many topologies have to be rejected. To prove UNSAT all of them must be rejected, so for $k = 12$ even $10^{-2}$\,s per formula gives more than 30 days of CPU time. Partial DAGs are not implemented here.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+what the family fixes & families at $k = 12$ & formula size & implemented\\
+\midrule
+nothing ($\Phi_k$) & 1 & largest & yes\\
+number of gates at each level (fence) & up to 2048 & smaller & yes\\
+who reads whom (partial DAG) & $2{,}76 \cdot 10^8$ & smallest & no\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Parallelism.} Formulas of different fences are independent. \texttt{ee\_exact\_fence.py} hands the fences of one $k$ to a pool of $W$ processes (\texttt{multiprocessing}, $W = 8$ by default); each process builds a formula and solves it with its own CaDiCaL. The values of $k$ are processed sequentially, as Haaswijk et al. recommend: as soon as one fence gives SAT, the pool stops, and the circuit found is minimal, because all fences of smaller $k$ have already given UNSAT. For UNSAT the time per $k$ equals the sum of fence times divided by $W$, plus the tail of the longest fence. For SAT a superlinear speedup is possible: a sequential enumeration must first prove UNSAT for the fences queued before the satisfiable one. In the paper, for decomposing MAJ7 into MAJ3, SSV takes 20,7\,s, fences in one thread 18,4\,s, in two 5,1\,s, in 32 threads 1,9\,s.
+
+\subsection{Encoding check}
+
+A solution is decoded from the $s$ and $o$ variables and simulated independently on all $R$ rows (function \texttt{check}). The encoding was checked on known minima: XOR gives 4 NAND and 3 AND, a full adder 9 NAND and 7 AND. The sharp growth of time with $k$ is already visible on MUL2 in AIG: $k = 7$ has 1\,565 variables and 45\,062 clauses and is proved unsatisfiable in 4,4\,s, while $k = 8$ finds a circuit in 22,3\,s.
