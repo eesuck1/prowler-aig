@@ -1,0 +1,6 @@
+task,contest_best,ours_from_log,rounds,wall_s,exe
+ex46,32,32,2,332,evo_iwls_small.exe
+ex43,37,37,2,327,evo_iwls_small.exe
+ex05,39,45,2,453,evo_iwls_small.exe
+ex29,39,37,2,249,evo_iwls_small.exe
+ex53,40,36,2,160,evo_iwls_small.exe
