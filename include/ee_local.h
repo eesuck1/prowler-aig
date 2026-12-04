@@ -88,6 +88,7 @@ static LocalCache ee_cache = { SRWLOCK_INIT };
 static clock_t    ee_local_deadline;
 
 static __declspec(thread) clock_t ee_local_own_deadline;
+static bool                       ee_local_give_up = true;
 
 static clock_t ee_local_until(void)
 {
@@ -2012,7 +2013,7 @@ static bool ee_local_patch_family(LocalAig* aig, const Task* task, LocalLog log,
 					}
 					else
 					{
-						hopeless = hopeless || (falling && k < 0 && EE_LOCAL_PATCH_GIVE_UP);
+						hopeless = hopeless || (falling && k < 0 && EE_LOCAL_PATCH_GIVE_UP && ee_local_give_up);
 						open     = open || !hopeless || !falling;
 
 						if (k >= 0)

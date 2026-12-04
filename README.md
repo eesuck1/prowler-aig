@@ -56,7 +56,7 @@ best of all runs.
 | 3x3 multiplier | 31 | 37 | textbook array: 39 |
 | 3-bit divider (quotient and remainder) | 29 | 31 | |
 | integer square root of 8 bits | 33 | 36 | |
-| 4x4 multiplier | 74 | 83 | textbook array: 84 |
+| 4x4 multiplier | 73 | 83 | textbook array: 84 |
 
 The 4x4 multiplier is in [`results/arithmetic`](results/arithmetic) with its
 truth table and passes `cec` in ABC. Smaller 4x4 multipliers are reported in
@@ -88,10 +88,18 @@ Proven minimums (SAT, no circuit with one node less exists): full adder 7,
   replacement of 8-node windows by minimum circuits (with satisfiability and
   observability don't-cares), and SAT patches for circuits with a few wrong
   rows. The SAT solver is a CDCL solver in `include/ee_sat.h`.
-- **Large tables.** Tasks from 11 inputs evolve on a sample of 256 to 2048 rows;
-  every candidate is checked on the full table and counterexamples join the
-  sample. Outputs with different input supports are solved separately and
-  merged.
+- **Starting circuit.** Before the first round the task is decomposed.
+  Outputs with small input supports get minimum circuits from exact SAT. The
+  remaining outputs are then built one at a time on top of the signals that
+  already exist (a SAT patch, or a short evolution with library modules), and
+  the circuit is compressed after every step. Tasks with one output use a
+  Shannon decomposition instead: the function is split on the input that
+  leaves the smallest cofactors, cofactors of up to 4 inputs get exact
+  circuits, and the tree is compressed. The best correct candidate seeds the
+  rounds.
+- **Large tables.** Tasks from 11 inputs evolve on a sample of 256 to 2048 rows.
+  Every candidate that is correct on the sample is checked on the full table,
+  and up to 64 rows where it fails join the sample.
 
 ## Requirements
 

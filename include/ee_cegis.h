@@ -480,6 +480,66 @@ static s32 ee_table_check(const Netlist* candidate, const Library* library, u64*
 	return status;
 }
 
+#ifndef EE_TABLE_BATCH
+#define EE_TABLE_BATCH (64)
+#endif
+
+static u32 ee_table_wrong(const Netlist* candidate, const Library* library, u64* rows, u32 limit)
+{
+	const Task* full  = &ee_table_full;
+	u32         words = full->words;
+	const u64*  in[EE_SAMPLE_MAX_BITS];
+	u64*        out[EE_NET_MAX_OUTPUT_BITS];
+	u64*        space = (u64*)malloc((size_t)full->output_bits * words * sizeof(u64));
+	u64*        diff  = (u64*)malloc((size_t)words * sizeof(u64));
+
+	assert(ee_table_ready && space != NULL && diff != NULL && candidate->output_count == full->output_bits);
+
+	for (u32 k = 0; k < full->input_bits; k++)
+		in[k] = full->inputs + (size_t)k * words;
+
+	for (u32 j = 0; j < full->output_bits; j++)
+		out[j] = space + (size_t)j * words;
+
+	ee_net_eval(candidate, library, in, words, out);
+
+	u64 total = 0;
+
+	for (u32 w = 0; w < words; w++)
+	{
+		diff[w] = 0;
+
+		for (u32 j = 0; j < full->output_bits; j++)
+			diff[w] |= out[j][w] ^ full->targets[(size_t)j * words + w];
+
+		diff[w] &= w + 1 == words ? full->last_mask : ~0ull;
+		total   += ee_popcount_u64(diff[w]);
+	}
+
+	u32 count = 0;
+	u64 seen  = 0;
+
+	for (u32 w = 0; w < words && count < limit; w++)
+	{
+		for (u64 bits = diff[w]; bits != 0 && count < limit; bits &= bits - 1)
+		{
+			unsigned long bit = 0;
+
+			_BitScanForward64(&bit, bits);
+
+			if (seen * limit >= (u64)count * total)
+				rows[count++] = (u64)w * 64 + bit;
+
+			seen += 1;
+		}
+	}
+
+	free(space);
+	free(diff);
+
+	return count;
+}
+
 static s32 ee_miter(const Netlist* candidate, const Netlist* reference, const Library* library, u64 budget, u64* counterexample)
 {
 	if (reference == NULL)

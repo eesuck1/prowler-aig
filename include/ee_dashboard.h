@@ -49,6 +49,7 @@ typedef struct DashPoint
 	u64 generation;
 	u32 correct;
 	u32 cost;
+	u32 total;
 } DashPoint;
 
 typedef struct DashSeries
@@ -343,7 +344,7 @@ static void ee_dash_label(u32 index, const char* label, u32 group)
 static void ee_dash_point(u32 index, u64 generation, u32 correct, u32 total, u32 cost, bool append)
 {
 	DashSeries* series = &ee_dash.series[index];
-	DashPoint   point  = { generation, correct, cost };
+	DashPoint   point  = { generation, correct, cost, total };
 
 	EnterCriticalSection(&ee_dash.lock);
 
@@ -524,15 +525,15 @@ static void ee_format_generation(char* out, size_t size, f64 value)
 		snprintf(out, size, "%.0f", value);
 }
 
-static bool ee_point_shown(Chart chart, const DashSeries* series, DashPoint point)
+static bool ee_point_shown(Chart chart, DashPoint point)
 {
-	return chart == EE_CHART_ACCURACY || (series->total > 0 && point.correct == series->total);
+	return chart == EE_CHART_ACCURACY || (point.total > 0 && point.correct == point.total);
 }
 
-static f64 ee_point_value(Chart chart, const DashSeries* series, DashPoint point)
+static f64 ee_point_value(Chart chart, DashPoint point)
 {
 	if (chart == EE_CHART_ACCURACY)
-		return series->total > 0 ? 100.0 * point.correct / series->total : 0.0;
+		return point.total > 0 ? 100.0 * point.correct / point.total : 0.0;
 
 	return (f64)point.cost;
 }
@@ -619,10 +620,10 @@ static void ee_draw_chart(Rectangle area)
 		{
 			DashPoint point = k < series->count ? series->points[k] : series->current;
 
-			if (!ee_point_shown(chart, series, point) || !ee_point_in_window(series, k, x_min))
+			if (!ee_point_shown(chart, point) || !ee_point_in_window(series, k, x_min))
 				continue;
 
-			f64 value = ee_point_value(chart, series, point);
+			f64 value = ee_point_value(chart, point);
 
 			y_min = value < y_min ? value : y_min;
 			y_max = value > y_max ? value : y_max;
@@ -704,7 +705,7 @@ static void ee_draw_chart(Rectangle area)
 			{
 				DashPoint point = k < series->count ? series->points[k] : series->current;
 
-				if (!ee_point_shown(chart, series, point))
+				if (!ee_point_shown(chart, point))
 				{
 					have = false;
 					continue;
@@ -714,7 +715,7 @@ static void ee_draw_chart(Rectangle area)
 					continue;
 
 				f64     at    = (f64)point.generation < x_min ? x_min : (f64)point.generation;
-				f64     value = ee_point_value(chart, series, point);
+				f64     value = ee_point_value(chart, point);
 				Vector2 now   = { plot.x + (f32)((at - x_min) / x_span) * plot.width, plot.y + plot.height - (f32)((value - y_min) / (y_max - y_min)) * plot.height };
 
 				if (have)
@@ -752,7 +753,7 @@ static void ee_draw_runs(Rectangle area)
 		if (series->total == 0)
 			continue;
 
-		f64 value = ee_point_value(chart == EE_CHART_ACCURACY ? EE_CHART_ACCURACY : EE_CHART_COST, series, series->current);
+		f64 value = ee_point_value(chart == EE_CHART_ACCURACY ? EE_CHART_ACCURACY : EE_CHART_COST, series->current);
 
 		lo = value < lo ? value : lo;
 		hi = value > hi ? value : hi;

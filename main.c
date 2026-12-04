@@ -141,6 +141,15 @@
 #ifndef EE_DECOMPOSE_SAT_SECONDS
 #define EE_DECOMPOSE_SAT_SECONDS (60)
 #endif
+#ifndef EE_DECOMPOSE_CHAIN
+#define EE_DECOMPOSE_CHAIN  (1)
+#endif
+#ifndef EE_DECOMPOSE_CHAIN_SECONDS
+#define EE_DECOMPOSE_CHAIN_SECONDS (20)
+#endif
+#ifndef EE_DECOMPOSE_SHANNON
+#define EE_DECOMPOSE_SHANNON (1)
+#endif
 #ifndef EE_DECOMPOSE_SPREAD
 #define EE_DECOMPOSE_SPREAD (1)
 #endif
@@ -1077,6 +1086,15 @@ static u32 ee_cegis_epoch(StageRuns* stage, const char* name)
 
 		if (status == EE_MITER_DIFFER)
 			ee_sample_note(&ee_sample, job.rows[run]);
+
+		if (status == EE_MITER_DIFFER && job.problem->reference == NULL && ee_table_ready)
+		{
+			u64 extra[EE_TABLE_BATCH];
+			u32 more = ee_table_wrong(&job.nets[run], job.library, extra, EE_TABLE_BATCH);
+
+			for (u32 i = 0; i < more; i++)
+				ee_sample_push(&ee_sample, extra[i], EE_SAMPLE_PINNED);
+		}
 	}
 
 	u32 rows  = ee_sample.count;
@@ -3427,6 +3445,245 @@ static bool ee_decompose_exact_timed(DecomposeGroup* group, const Task* sub, con
 	return solved;
 }
 
+static void ee_decompose_log(void* user, const char* text)
+{
+	printf("%s chain: %s\n", (const char*)user, text);
+}
+
+static void ee_decompose_report(const Problem* problem, const Library* library, DecomposeGroup* group, u32 g, const char* method)
+{
+	group->cost = group->done ? ee_net_cost(group->net, library) : 0;
+
+	printf("%s: group %u (|S| = %u, %u outputs, %s): %s, %u wrong bits, %u " EE_COST_UNIT "\n", problem->name, g, group->size, group->count, method, group->solved ? "solved" : "unsolved", group->wrong, group->cost);
+	ee_dash_event("group %u, |S| = %u: %s, %u wrong bits, %u " EE_COST_UNIT, g, group->size, group->solved ? "solved" : "unsolved", group->wrong, group->cost);
+}
+
+static bool ee_decompose_chain_patch(Netlist* chain, const Task* task, const char* name, clock_t limit, bool give_up)
+{
+	LocalAig* aig = (LocalAig*)malloc(sizeof(LocalAig));
+
+	assert(aig != NULL);
+
+	ee_local_from_net(aig, chain);
+
+	clock_t saved = ee_local_deadline;
+
+	ee_local_deadline = limit;
+	ee_local_give_up  = give_up;
+
+	bool changed = ee_local_compact(aig) && ee_local_patch(aig, task, ee_decompose_log, (void*)name);
+
+	ee_local_deadline = saved;
+	ee_local_give_up  = true;
+
+	if (changed)
+		ee_local_to_net(chain, aig);
+
+	free(aig);
+
+	return changed;
+}
+
+static bool ee_decompose_chain_evolve(Netlist* chain, const Problem* problem, const Library* library, const Task* task, u32 output, u64 budget, bool modules)
+{
+	static StageRuns stage;
+	static Netlist   net;
+	static Netlist   flat;
+
+	char    name[48];
+	char    label[64];
+	Problem part = { name, *task, problem->input_names, problem->output_names };
+	u32     size = chain->node_count + 64 > EE_FLAT_NODES ? chain->node_count + 64 : EE_FLAT_NODES;
+
+	if (size + 10 > EE_NET_CAPACITY)
+		size = EE_NET_CAPACITY - 10;
+
+	u32 first   = modules && EE_BLOCKS_ONLY && library->count > 1 ? 1 : 0;
+	u32 allowed = modules ? library->count : 1;
+
+	snprintf(name, sizeof(name), "%s_y%u", problem->name, output);
+	snprintf(label, sizeof(label), "chain %s %s", modules ? "modules" : "gates", name);
+
+	ee_stage_setup(&stage, &part, library, 0, modules ? 'd' : 'n', budget);
+	ee_dash_stage(modules ? EE_STAGE_MODULE : EE_STAGE_GATE);
+	ee_dash_begin(EE_CHART_ACCURACY, EE_RUNS, budget);
+	ee_dash_live_begin(library, part.input_names, part.output_names);
+
+	stage.stop_solved = true;
+
+	for (u32 run = 0; run < EE_RUNS; run++)
+	{
+		stage.enabled[run] = true;
+
+		ee_evolver_init(&stage.evolvers[run], task, library, first, allowed, size, ee_seed(output, run, modules ? 0xC4A2 : 0xC4A1), chain, false);
+
+		if (!modules)
+			stage.evolvers[run].cost_cap = ee_stage_cap(UINT32_MAX, size, true);
+	}
+
+	ee_run_stage(&stage, label, EE_EXPLORERS, EE_EXPLORE_SOLVED);
+
+	u32  max_correct  = task->output_bits * task->rows;
+	u32  best_correct = 0;
+	u32  best_cost    = UINT32_MAX;
+	bool found        = false;
+
+	for (u32 run = 0; run < EE_RUNS; run++)
+	{
+		Individual parent = ee_evolver_finish(&stage.evolvers[run]);
+
+		ee_individual_netlist(&net, &parent, task, size, library);
+		ee_individual_free(&parent);
+
+		if (!ee_flatten(&flat, &net, library) || !ee_net_flat(&flat))
+			continue;
+
+		u32 correct = ee_net_score(&flat, library, task);
+		u32 cost    = ee_net_cost(&flat, library);
+
+		if (correct < best_correct || (correct == best_correct && cost >= best_cost))
+			continue;
+
+		*chain       = flat;
+		best_correct = correct;
+		best_cost    = cost;
+		found        = true;
+	}
+
+	return found && best_correct == max_correct;
+}
+
+static void ee_decompose_chain_compress(Netlist* chain, const Library* library, const Task* task, const char* name)
+{
+	clock_t saved = ee_local_deadline;
+
+	ee_rewrite4_run(chain, library, task);
+	ee_resub_run(chain, library, task);
+
+	ee_local_deadline = clock() + (clock_t)EE_DECOMPOSE_CHAIN_SECONDS * CLOCKS_PER_SEC;
+
+	ee_rewrite_local_run(chain, task, ee_decompose_log, (void*)name, ee_parallel);
+	ee_resub_run(chain, library, task);
+
+	ee_local_deadline = saved;
+}
+
+static bool ee_decompose_chain(const Problem* problem, const Library* library, const Decomposition* dec, Netlist* chain)
+{
+	const Task* task  = &problem->task;
+	clock_t     start = clock();
+	u32         words = task->words;
+	Task        part  = *task;
+
+	if (!ee_decompose_merge(chain, task, dec, true))
+		return false;
+
+	part.targets = (u64*)calloc((size_t)task->output_bits * words, sizeof(u64));
+
+	assert(part.targets != NULL);
+
+	bool alive = true;
+
+	for (u32 g = 0; g < dec->group_count && alive && !ee_dash_skipping(); g++)
+	{
+		const DecomposeGroup* group = &dec->groups[g];
+
+		if (group->done)
+		{
+			for (u32 h = 0; h < group->count; h++)
+				memcpy(part.targets + (size_t)group->outputs[h] * words, task->targets + (size_t)group->outputs[h] * words, words * sizeof(u64));
+
+			continue;
+		}
+
+		for (u32 h = 0; h < group->count && alive && !ee_dash_skipping(); h++)
+		{
+			u32     y    = group->outputs[h];
+			clock_t step = clock();
+
+			memcpy(part.targets + (size_t)y * words, task->targets + (size_t)y * words, words * sizeof(u64));
+
+			u32  total = part.output_bits * part.rows;
+			bool done  = ee_net_score(chain, library, &part) == total;
+
+			if (!done)
+			{
+				ee_decompose_chain_patch(chain, &part, problem->name, clock() + (clock_t)EE_DECOMPOSE_CHAIN_SECONDS * CLOCKS_PER_SEC, true);
+
+				done = ee_net_score(chain, library, &part) == total;
+			}
+
+			const char* how = "patch";
+
+			if (!done && library->count > 1)
+			{
+				done = ee_decompose_chain_evolve(chain, problem, library, &part, y, group->budget, true);
+				how  = "modules";
+			}
+
+			if (!done)
+			{
+				done = ee_decompose_chain_evolve(chain, problem, library, &part, y, group->budget, false);
+				how  = "gates";
+			}
+
+			u32 built = ee_net_cost(chain, library);
+
+			if (done)
+				ee_decompose_chain_compress(chain, library, &part, problem->name);
+
+			done = done && ee_net_score(chain, library, &part) == total;
+
+			printf("%s: chain output %u by %s: %s, %u -> %u " EE_COST_UNIT " after compression   (%.2f s)\n", problem->name, y, how, done ? "solved" : "FAILED", built, ee_net_cost(chain, library), (f64)(clock() - step) / CLOCKS_PER_SEC);
+			ee_dash_event("%s: chain output %u by %s, %s, %u -> %u " EE_COST_UNIT, problem->name, y, how, done ? "solved" : "failed", built, ee_net_cost(chain, library));
+
+			alive = done;
+		}
+	}
+
+	free(part.targets);
+
+	u32 total   = task->output_bits * task->rows;
+	u32 correct = ee_net_score(chain, library, task);
+
+	printf("%s: chain over solved groups: %u " EE_COST_UNIT ", %s, %u wrong bits   (%.2f s)\n", problem->name, ee_net_cost(chain, library), correct == total ? "correct" : "WRONG", total - correct, (f64)(clock() - start) / CLOCKS_PER_SEC);
+	ee_dash_event("%s: chain %u " EE_COST_UNIT ", %u wrong bits", problem->name, ee_net_cost(chain, library), total - correct);
+
+	return true;
+}
+
+static bool ee_shannon_seed(const Problem* problem, const Library* library, Netlist* seed)
+{
+	const Task* task   = &problem->task;
+	clock_t     start  = clock();
+	u32         leaves = 0;
+	u32         splits = 0;
+
+	if (!EE_DECOMPOSE_SHANNON || !ee_task_full(task) || ee_dash_skipping())
+		return false;
+
+	if (!ee_shannon_build(seed, task, library, &leaves, &splits))
+	{
+		printf("%s: Shannon decomposition does not fit the netlist\n", problem->name);
+		return false;
+	}
+
+	u32 built = ee_net_cost(seed, library);
+
+	if (!ee_net_correct(seed, library, task))
+	{
+		printf("%s: Shannon circuit is wrong, discarded\n", problem->name);
+		return false;
+	}
+
+	ee_decompose_chain_compress(seed, library, task, problem->name);
+
+	printf("%s: Shannon circuit: %u splits, %u exact leaves, %u -> %u " EE_COST_UNIT " after compression, %s   (%.2f s)\n", problem->name, splits, leaves, built, ee_net_cost(seed, library), ee_net_correct(seed, library, task) ? "correct" : "WRONG", (f64)(clock() - start) / CLOCKS_PER_SEC);
+	ee_dash_event("%s: Shannon circuit %u -> %u " EE_COST_UNIT, problem->name, built, ee_net_cost(seed, library));
+
+	return ee_net_correct(seed, library, task);
+}
+
 static bool ee_decompose_solve(const Problem* problem, const Library* library, Netlist* seed)
 {
 	static Decomposition dec;
@@ -3445,6 +3702,9 @@ static bool ee_decompose_solve(const Problem* problem, const Library* library, N
 	ee_decompose_plan(&dec, task);
 	ee_decompose_print(&dec, problem->name);
 
+	if (!dec.useful && EE_DECOMPOSE == 1 && ee_shannon_seed(problem, library, seed))
+		return true;
+
 	if (!dec.useful && EE_DECOMPOSE == 1)
 	{
 		ee_dash_event("%s: decomposition not useful, %u groups, largest support %u of %u", problem->name, dec.group_count, dec.largest, dec.inputs);
@@ -3459,41 +3719,102 @@ static bool ee_decompose_solve(const Problem* problem, const Library* library, N
 	for (u32 g = 0; g < dec.group_count && !ee_dash_skipping(); g++)
 	{
 		DecomposeGroup* group = &dec.groups[g];
-		Task            sub   = ee_decompose_task(task, group);
+
+		if (group->kind == EE_GROUP_EVOLVE)
+			continue;
+
+		Task sub = ee_decompose_task(task, group);
 
 		group->net = (Netlist*)malloc(sizeof(Netlist));
 
 		assert(group->net != NULL);
-
-		const char* method = "trivial";
 
 		if (group->kind == EE_GROUP_TRIVIAL)
 		{
 			ee_decompose_trivial(group, &sub);
 
 			group->done = true;
+
+			ee_decompose_report(problem, library, group, g, "trivial");
 		}
-		else if (group->kind == EE_GROUP_EXACT && ee_decompose_exact_timed(group, &sub, library))
+		else if (ee_decompose_exact_timed(group, &sub, library))
 		{
 			group->done = true;
-			method      = "exact SAT";
+
+			ee_decompose_report(problem, library, group, g, "exact SAT");
 		}
-		else
-		{
-			ee_decompose_stage(problem, library, group, &sub, g);
-
-			method = "evolution";
-		}
-
-		group->cost = group->done ? ee_net_cost(group->net, library) : 0;
-
-		printf("%s: group %u (|S| = %u, %u outputs, %s): %s, %u wrong bits, %u " EE_COST_UNIT "\n", problem->name, g, group->size, group->count, method, group->solved ? "solved" : "unsolved", group->wrong, group->cost);
-		ee_dash_event("group %u, |S| = %u: %s, %u wrong bits, %u " EE_COST_UNIT, g, group->size, group->solved ? "solved" : "unsolved", group->wrong, group->cost);
 
 		ee_task_free(&sub);
 	}
 
-	bool merged = ee_decompose_merge(seed, task, &dec);
+	static Netlist chain;
+
+	bool chained = false;
+	u32  open    = 0;
+
+	for (u32 g = 0; g < dec.group_count; g++)
+		open += !dec.groups[g].done;
+
+	if (EE_DECOMPOSE_CHAIN && open > 0 && !ee_dash_skipping())
+		chained = ee_decompose_chain(problem, library, &dec, &chain);
+
+	if (chained && ee_net_score(&chain, library, task) == task->output_bits * task->rows)
+	{
+		static Netlist cut;
+
+		*seed = chain;
+
+		if (ee_shannon_seed(problem, library, &cut) && ee_net_cost(&cut, library) < ee_net_cost(seed, library))
+		{
+			printf("%s: Shannon circuit is cheaper than the chain and becomes the seed\n", problem->name);
+
+			*seed = cut;
+		}
+
+		ee_decompose_free(&dec);
+
+		return true;
+	}
+
+	for (u32 g = 0; g < dec.group_count && !ee_dash_skipping(); g++)
+	{
+		DecomposeGroup* group = &dec.groups[g];
+
+		if (group->done)
+			continue;
+
+		Task sub = ee_decompose_task(task, group);
+
+		if (group->net == NULL)
+			group->net = (Netlist*)malloc(sizeof(Netlist));
+
+		assert(group->net != NULL);
+
+		ee_decompose_stage(problem, library, group, &sub, g);
+		ee_decompose_report(problem, library, group, g, "evolution");
+
+		ee_task_free(&sub);
+	}
+
+	bool merged = ee_decompose_merge(seed, task, &dec, false);
+
+	if (chained && (!merged || ee_net_score(&chain, library, task) > ee_net_score(seed, library, task) || (ee_net_score(&chain, library, task) == ee_net_score(seed, library, task) && ee_net_cost(&chain, library) < ee_net_cost(seed, library))))
+	{
+		printf("%s: chain circuit is better than the merged groups and becomes the seed\n", problem->name);
+
+		*seed  = chain;
+		merged = true;
+	}
+
+	static Netlist cut;
+
+	if (ee_shannon_seed(problem, library, &cut) && (!merged || ee_net_score(seed, library, task) < task->output_bits * task->rows || ee_net_cost(&cut, library) < ee_net_cost(seed, library)))
+	{
+		printf("%s: Shannon circuit becomes the seed\n", problem->name);
+
+		*seed  = cut;
+		merged = true;
+	}
 
 	ee_decompose_free(&dec);
 

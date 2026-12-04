@@ -391,7 +391,7 @@ static Ref ee_decompose_map(const Netlist* sub, const Ref* map, const Ref* bits,
 	return ee_ref_flip(map[ref.id - sub->input_count], ref.inverted);
 }
 
-static bool ee_decompose_merge(Netlist* out, const Task* task, const Decomposition* dec)
+static bool ee_decompose_merge(Netlist* out, const Task* task, const Decomposition* dec, bool partial)
 {
 	static Strash strash;
 	static Ref    map[EE_NET_CAPACITY];
@@ -402,6 +402,9 @@ static bool ee_decompose_merge(Netlist* out, const Task* task, const Decompositi
 
 	ee_net_init(out, task->input_count, task->input_widths, task->output_port_count, task->output_widths);
 
+	for (u32 j = 0; j < out->output_count; j++)
+		out->outputs[j] = ee_ref(EE_REF_ZERO, 0, 0);
+
 	for (u32 i = 0, bit = 0; i < task->input_count; i++)
 		for (u32 b = 0; b < task->input_widths[i]; b++)
 			global[bit++] = ee_ref(i, 0, b);
@@ -411,6 +414,9 @@ static bool ee_decompose_merge(Netlist* out, const Task* task, const Decompositi
 		const DecomposeGroup* group = &dec->groups[g];
 		const Netlist*        sub   = group->net;
 		Ref                   bits[EE_TASK_MAX_BITS] = { 0 };
+
+		if ((sub == NULL || !group->done) && partial)
+			continue;
 
 		if (sub == NULL || !group->done)
 			return false;
@@ -450,6 +456,203 @@ static void ee_decompose_free(Decomposition* dec)
 
 		dec->groups[g].net = NULL;
 	}
+}
+
+#ifndef EE_SHANNON_LEAF
+#define EE_SHANNON_LEAF (4)
+#endif
+
+typedef struct Shannon
+{
+	const Task*    task;
+	const Library* library;
+	Netlist*       out;
+	Strash*        strash;
+	Ref            global[EE_TASK_MAX_BITS];
+	u32            leaves;
+	u32            splits;
+} Shannon;
+
+static u32 ee_shannon_support(const Task* task, u32 output, u32 fixed, u32 value)
+{
+	u32 support = 0;
+
+	for (u32 i = 0; i < task->input_bits; i++)
+	{
+		u32 flip = 1u << i;
+
+		if (fixed & flip)
+			continue;
+
+		for (u32 row = 0; row < task->rows; row++)
+		{
+			if ((row & flip) != 0 || (row & fixed) != value || ee_task_bit(task, output, row) == ee_task_bit(task, output, row | flip))
+				continue;
+
+			support |= flip;
+			break;
+		}
+	}
+
+	return support;
+}
+
+static bool ee_shannon_leaf(Shannon* sh, u32 output, u32 value, u32 support, Ref* result)
+{
+	static Netlist net;
+
+	DecomposeGroup group = { 0 };
+	u32            size  = ee_popcount_u64(support);
+	u8             width = (u8)size;
+	u8             one   = 1;
+
+	group.kind       = EE_GROUP_EXACT;
+	group.size       = size;
+	group.count      = 1;
+	group.outputs[0] = output;
+	group.net        = &net;
+
+	for (u32 i = 0, k = 0; i < sh->task->input_bits; i++)
+		if ((support >> i) & 1u)
+			group.inputs[k++] = i;
+
+	Task sub = ee_task_alloc(1, &width, 1, &one);
+
+	for (u32 r = 0; r < sub.rows; r++)
+	{
+		u32 row = value;
+
+		for (u32 k = 0; k < size; k++)
+			row |= ((r >> k) & 1u) << group.inputs[k];
+
+		sub.targets[r >> 6] |= (u64)ee_task_bit(sh->task, output, row) << (r & 63);
+	}
+
+	bool ok = ee_decompose_exact(&group, &sub, sh->library);
+
+	ee_task_free(&sub);
+
+	if (!ok)
+		return false;
+
+	Ref bits[EE_TASK_MAX_BITS];
+	Ref map[EE_NET_CAPACITY];
+
+	for (u32 k = 0; k < size; k++)
+		bits[k] = sh->global[group.inputs[k]];
+
+	for (u32 i = 0; i < net.node_count; i++)
+	{
+		Ref a = ee_decompose_map(&net, map, bits, net.nodes[i].inputs[0]);
+		Ref b = ee_decompose_map(&net, map, bits, net.nodes[i].inputs[1]);
+
+		if (!ee_strash_and(sh->out, sh->strash, a, b, &map[i]))
+			return false;
+	}
+
+	*result     = ee_decompose_map(&net, map, bits, net.outputs[0]);
+	sh->leaves += 1;
+
+	return true;
+}
+
+static bool ee_shannon_node(Shannon* sh, u32 output, u32 fixed, u32 value, Ref* result)
+{
+	const Task* task    = sh->task;
+	u32         support = ee_shannon_support(task, output, fixed, value);
+	u32         size    = ee_popcount_u64(support);
+	Ref         zero    = ee_ref(EE_REF_ZERO, 0, 0);
+
+	if (size == 0)
+	{
+		*result = ee_ref_flip(zero, ee_task_bit(task, output, value));
+		return true;
+	}
+
+	if (size == 1)
+	{
+		unsigned long i = 0;
+
+		_BitScanForward(&i, support);
+
+		*result = ee_ref_flip(sh->global[i], ee_task_bit(task, output, value) != 0);
+		return true;
+	}
+
+	if (size <= EE_SHANNON_LEAF && ee_shannon_leaf(sh, output, value, support, result))
+		return true;
+
+	u32 split = 0;
+	u32 score = UINT32_MAX;
+
+	for (u32 i = 0; i < task->input_bits; i++)
+	{
+		u32 flip = 1u << i;
+
+		if (!(support & flip))
+			continue;
+
+		u32 low  = ee_popcount_u64(ee_shannon_support(task, output, fixed | flip, value));
+		u32 high = ee_popcount_u64(ee_shannon_support(task, output, fixed | flip, value | flip));
+
+		if (low + high < score)
+		{
+			score = low + high;
+			split = i;
+		}
+	}
+
+	u32 flip = 1u << split;
+	Ref r0   = zero;
+	Ref r1   = zero;
+
+	if (!ee_shannon_node(sh, output, fixed | flip, value, &r0) || !ee_shannon_node(sh, output, fixed | flip, value | flip, &r1))
+		return false;
+
+	if (ee_ref_equal(r0, r1))
+	{
+		*result = r0;
+		return true;
+	}
+
+	Ref x = sh->global[split];
+	Ref a = zero;
+	Ref b = zero;
+	Ref y = zero;
+
+	if (!ee_strash_and(sh->out, sh->strash, x, r1, &a) || !ee_strash_and(sh->out, sh->strash, ee_ref_flip(x, 1), r0, &b) || !ee_strash_and(sh->out, sh->strash, ee_ref_flip(a, 1), ee_ref_flip(b, 1), &y))
+		return false;
+
+	*result      = ee_ref_flip(y, 1);
+	sh->splits  += 1;
+
+	return true;
+}
+
+static bool ee_shannon_build(Netlist* out, const Task* task, const Library* library, u32* leaves, u32* splits)
+{
+	static Strash strash;
+
+	memset(&strash, 0, sizeof(strash));
+
+	ee_net_init(out, task->input_count, task->input_widths, task->output_port_count, task->output_widths);
+
+	Shannon sh = { task, library, out, &strash, { { 0 } }, 0, 0 };
+
+	for (u32 i = 0, bit = 0; i < task->input_count; i++)
+		for (u32 b = 0; b < task->input_widths[i]; b++)
+			sh.global[bit++] = ee_ref(i, 0, b);
+
+	for (u32 j = 0; j < out->output_count; j++)
+		if (!ee_shannon_node(&sh, j, 0, 0, &out->outputs[j]))
+			return false;
+
+	ee_net_compact(out);
+
+	*leaves = sh.leaves;
+	*splits = sh.splits;
+
+	return true;
 }
 
 #endif // EE_DECOMPOSE_H
