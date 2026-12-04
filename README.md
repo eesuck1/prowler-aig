@@ -56,7 +56,11 @@ best of all runs.
 | 3x3 multiplier | 31 | 37 | textbook array: 39 |
 | 3-bit divider (quotient and remainder) | 29 | 31 | |
 | integer square root of 8 bits | 33 | 36 | |
-| 4x4 multiplier | 80 | 83 | started from the textbook array |
+| 4x4 multiplier | 74 | 83 | from scratch, no seed circuit; textbook array: 84 |
+
+The 4x4 multiplier is in [`results/arithmetic`](results/arithmetic) with its
+truth table and passes `cec` in ABC. Smaller 4x4 multipliers are reported in
+the literature, so this table only compares with our ABC runs.
 
 Proven minimums (SAT, no circuit with one node less exists): full adder 7,
 2x2 multiplier 8, 2-bit divider 11, 4-to-1 multiplexer 9.
