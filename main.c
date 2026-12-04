@@ -156,6 +156,9 @@
 #ifndef EE_DECOMPOSE_SPREAD
 #define EE_DECOMPOSE_SPREAD (1)
 #endif
+#ifndef EE_DECOMPOSE_HALF
+#define EE_DECOMPOSE_HALF   (1)
+#endif
 #ifndef EE_UNSOLVED_FANOUT
 #define EE_UNSOLVED_FANOUT  (1)
 #endif
@@ -4056,11 +4059,11 @@ static DWORD WINAPI ee_driver(LPVOID parameter)
 			for (u32 run = 0; run < EE_RUNS; run++)
 			{
 				seeds[run]         = seeds[0];
-				ee_seed_valid[run] = merged_ok || !EE_DECOMPOSE_SPREAD || run % 2 == 0;
+				ee_seed_valid[run] = (merged_ok && !EE_DECOMPOSE_HALF) || !EE_DECOMPOSE_SPREAD || run % 2 == 0;
 			}
 
-			if (!merged_ok && EE_DECOMPOSE_SPREAD)
-				printf("%s: merged seed is wrong, it seeds half of the runs\n", sequence[p]->name);
+			if (EE_DECOMPOSE_SPREAD && (!merged_ok || EE_DECOMPOSE_HALF))
+				printf("%s: merged seed is %s, it seeds half of the runs, the other half start from scratch\n", sequence[p]->name, merged_ok ? "correct" : "wrong");
 
 			ee_seed_flat = true;
 		}

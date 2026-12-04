@@ -49,3 +49,4 @@ test_cache.bin
 results/*/verified.csv
 results/mul4/
 results/shannon/
+results/diag/
