@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) { throw "make_iwls_small.py failed" }
 $flags = "/nologo /sdl /W4 /std:c17 /O2 /DNDEBUG /arch:AVX2 /MD /I `"$root\external\raylib\include`""
 $link  = "/link /LIBPATH:`"$root\external\raylib\lib`""
 
-foreach ($pair in @(@("main.c", "prowler"), @("main_iwls.c", "evo_iwls_fan"), @("main_iwls_small.c", "evo_iwls_small"), @("tools\iwls\iwls_export.c", "iwls_export")))
+foreach ($pair in @(@("main.c", "prowler"), @("main_iwls.c", "evo_iwls_fan"), @("main_iwls_small.c", "evo_iwls_small"), @("tools\iwls\iwls_export.c", "iwls_export"), @("tools\templates\make_templates.c", "make_templates"), @("tools\library\lib_remove.c", "lib_remove"), @("tools\library\lib_take.c", "lib_take")))
 {
 	$src = Join-Path $root $pair[0]
 	$exe = Join-Path $build ($pair[1] + ".exe")
@@ -27,4 +27,4 @@ foreach ($pair in @(@("main.c", "prowler"), @("main_iwls.c", "evo_iwls_fan"), @(
 	if ($LASTEXITCODE -ne 0) { throw "compile failed: $($pair[0])" }
 }
 
-Write-Output "built: $build\prowler.exe, $build\evo_iwls_fan.exe, $build\evo_iwls_small.exe, $build\iwls_export.exe"
+Write-Output "built: $build\prowler.exe, $build\evo_iwls_fan.exe, $build\evo_iwls_small.exe, $build\iwls_export.exe, $build\make_templates.exe, $build\lib_remove.exe, $build\lib_take.exe"

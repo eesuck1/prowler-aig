@@ -22,6 +22,7 @@
 #define EE_DASH_EVENTS      (12)
 #define EE_DASH_MIGRATIONS  (512)
 #define EE_DASH_DRAW_NODES  (48)
+#define EE_FAMILY_COUNT     (6)
 
 typedef enum Stage
 {
@@ -100,9 +101,60 @@ typedef struct Dashboard
 	u32              event_count;
 	char             events[EE_DASH_EVENTS][128];
 	volatile LONG    skip;
+	bool             family_seen[EE_DASH_SERIES];
+	u16              family_blocks[EE_DASH_SERIES][EE_FAMILY_COUNT];
 } Dashboard;
 
 static Dashboard ee_dash;
+
+static const char* ee_family_names[EE_FAMILY_COUNT] = { "other", "TREE", "LAYER", "CHAIN", "MUXTREE", "COUNT" };
+
+static u8 ee_dash_family(const char* name)
+{
+	if (strncmp(name, "TREE_", 5) == 0 || (strncmp(name, "R_AND", 5) == 0 && name[5] >= '3') || (strncmp(name, "R_OR", 4) == 0 && name[4] >= '3'))
+		return 1;
+
+	if (strncmp(name, "LAYER_", 6) == 0)
+		return 2;
+
+	if (strncmp(name, "CHAIN_", 6) == 0)
+		return 3;
+
+	if (strncmp(name, "MUXTREE_", 8) == 0)
+		return 4;
+
+	if (strncmp(name, "COUNT_", 6) == 0)
+		return 5;
+
+	return 0;
+}
+
+static bool ee_dash_counting(void)
+{
+	return ee_dash.stage == EE_STAGE_MODULE;
+}
+
+static void ee_dash_families(u32 run, const Netlist* net, const Library* library)
+{
+	u16 blocks[EE_FAMILY_COUNT] = { 0 };
+
+	if (run >= EE_DASH_SERIES)
+		return;
+
+	for (u32 i = 0; i < net->node_count; i++)
+		blocks[ee_dash_family(library->modules[net->nodes[i].function].name)]++;
+
+	EnterCriticalSection(&ee_dash.lock);
+
+	if (ee_dash.stage == EE_STAGE_MODULE)
+	{
+		ee_dash.family_seen[run] = true;
+
+		memcpy(ee_dash.family_blocks[run], blocks, sizeof(blocks));
+	}
+
+	LeaveCriticalSection(&ee_dash.lock);
+}
 
 static bool ee_dash_skipping(void)
 {
@@ -124,6 +176,7 @@ typedef struct DashModule
 	u32     output_count;
 	u8      output_widths[EE_MAX_PORTS];
 	bool    used;
+	u8      family;
 	Netlist body;
 } DashModule;
 
@@ -170,6 +223,7 @@ static void ee_dash_copy_modules(DashModule* modules, const Library* library)
 		module->input_count  = source->input_count;
 		module->output_count = source->output_count;
 		module->used         = false;
+		module->family       = ee_dash_family(source->name);
 		module->body         = source->body;
 
 		memcpy(module->input_widths, source->input_widths, sizeof(module->input_widths));
@@ -294,6 +348,12 @@ static void ee_dash_stage(Stage stage)
 
 	ee_dash.stage         = stage;
 	ee_dash.stage_started = ee_dash_clock();
+
+	if (stage == EE_STAGE_MODULE)
+	{
+		memset(ee_dash.family_seen, 0, sizeof(ee_dash.family_seen));
+		memset(ee_dash.family_blocks, 0, sizeof(ee_dash.family_blocks));
+	}
 
 	if (stage == EE_STAGE_DONE)
 		ee_dash.finished = true;
@@ -475,6 +535,9 @@ static const Color ee_other   = { 176, 186, 196, 255 };
 static const Color ee_good    = { 46, 125, 50, 255 };
 static const Color ee_tile    = { 238, 243, 249, 255 };
 static const Color ee_dead    = { 244, 244, 244, 255 };
+static const Color ee_family_line[EE_FAMILY_COUNT] = { { 31, 78, 140, 255 }, { 0, 121, 107, 255 }, { 123, 31, 162, 255 }, { 150, 110, 0, 255 }, { 173, 20, 87, 255 }, { 85, 110, 20, 255 } };
+static const Color ee_family_fill[EE_FAMILY_COUNT] = { { 219, 232, 248, 255 }, { 208, 238, 233, 255 }, { 236, 222, 245, 255 }, { 247, 238, 200, 255 }, { 248, 220, 232, 255 }, { 230, 238, 208, 255 } };
+
 static const Color ee_groups[3] =
 {
 	{ 31, 78, 140, 255 },
@@ -899,6 +962,61 @@ static f32 ee_draw_tiles(Rectangle area)
 	return bottom;
 }
 
+static void ee_draw_families(Rectangle area)
+{
+	u32  runs[EE_FAMILY_COUNT]   = { 0 };
+	u32  blocks[EE_FAMILY_COUNT] = { 0 };
+	u32  seen                    = 0;
+	u32  all                     = 0;
+	char text[96];
+
+	for (u32 r = 0; r < EE_DASH_SERIES; r++)
+	{
+		if (!ee_dash.family_seen[r])
+			continue;
+
+		seen++;
+
+		for (u32 f = 0; f < EE_FAMILY_COUNT; f++)
+		{
+			runs[f]   += ee_dash.family_blocks[r][f] > 0;
+			blocks[f] += ee_dash.family_blocks[r][f];
+			all       += ee_dash.family_blocks[r][f];
+		}
+	}
+
+	snprintf(text, sizeof(text), "templates in module-stage circuits (%u runs)", seen);
+	ee_text(text, area.x, area.y, 18, ee_ink);
+
+	if (seen == 0)
+	{
+		ee_text("no module-stage circuits yet", area.x, area.y + 28, 14, ee_muted);
+		return;
+	}
+
+	f32 row   = (area.height - 28) / (f32)(EE_FAMILY_COUNT - 1);
+	f32 size  = row > 20 ? 14.0f : row - 6.0f;
+	f32 name  = ee_text_width("MUXTREE", size) + 24;
+	f32 track = area.width * 0.4f;
+
+	for (u32 f = 1; f < EE_FAMILY_COUNT; f++)
+	{
+		f32 y    = area.y + 28 + row * (f32)(f - 1) + row / 2;
+		f32 fill = track * (f32)runs[f] / (f32)seen;
+
+		DrawRectangleRounded((Rectangle){ area.x, y - 6, 12, 12 }, 0.3f, 4, ee_family_fill[f]);
+		DrawRectangleRoundedLinesEx((Rectangle){ area.x, y - 6, 12, 12 }, 0.3f, 4, 2.0f, ee_family_line[f]);
+		ee_text(ee_family_names[f], area.x + 20, y - size / 2, size, ee_ink);
+		DrawRectangleRec((Rectangle){ area.x + name, y - 4, track, 8 }, ee_faint);
+
+		if (fill > 0.0f)
+			DrawRectangleRounded((Rectangle){ area.x + name, y - 4, fill, 8 }, 0.5f, 4, ee_family_line[f]);
+
+		snprintf(text, sizeof(text), "%u/%u runs   %u blocks   %.1f%% of blocks", runs[f], seen, blocks[f], all > 0 ? 100.0 * blocks[f] / all : 0.0);
+		ee_text(text, area.x + name + track + 12, y - size / 2, size, runs[f] > 0 ? ee_ink : ee_muted);
+	}
+}
+
 static void ee_draw_events(Rectangle area)
 {
 	ee_text("events", area.x, area.y, 18, ee_ink);
@@ -1164,9 +1282,9 @@ static void ee_draw_net(Rectangle area, const Netlist* net, const DashModule* mo
 		u32               c      = column[n + i];
 		Rectangle         box    = { EE_BOX_X(c) - box_w / 2, EE_BOX_Y(c, row[n + i]) - box_h / 2, box_w, box_h };
 
-		DrawRectangleRounded(box, 0.3f, 6, (Color){ 219, 232, 248, 255 });
-		DrawRectangleRoundedLinesEx(box, 0.3f, 6, 1.5f, ee_accent);
-		ee_text(module->name, box.x + (box.width - ee_text_width(module->name, font)) / 2, box.y + (box_h - font) / 2, font, ee_ink);
+		DrawRectangleRounded(box, 0.3f, 6, ee_family_fill[module->family]);
+		DrawRectangleRoundedLinesEx(box, 0.3f, 6, module->family > 0 ? 2.5f : 1.5f, ee_family_line[module->family]);
+		ee_text(module->name,box.x + (box.width - ee_text_width(module->name, font)) / 2, box.y + (box_h - font) / 2, font, ee_ink);
 	}
 
 	for (u32 j = 0; j < net->output_port_count; j++)
@@ -1483,8 +1601,9 @@ static void ee_dash_frame(void)
 		return;
 	}
 
-	ee_draw_chart((Rectangle){ m, 100, split - 2 * m, h * 0.62f - 100 });
-	ee_draw_events((Rectangle){ m, h * 0.62f + 16, split - 2 * m, h * 0.38f - 32 });
+	ee_draw_chart((Rectangle){ m, 100, split - 2 * m, h * 0.52f - 100 });
+	ee_draw_families((Rectangle){ m, h * 0.52f + 16, split - 2 * m, 150 });
+	ee_draw_events((Rectangle){ m, h * 0.52f + 182, split - 2 * m, h * 0.48f - 198 });
 	ee_draw_runs((Rectangle){ split, 100, w - split - m, h * 0.45f - 100 });
 	f32 tiles = ee_draw_tiles((Rectangle){ split, h * 0.45f + 10, w - split - m, h * 0.55f - 30 < 28 + 3 * 74 ? h * 0.55f - 30 : 28 + 3 * 74 });
 

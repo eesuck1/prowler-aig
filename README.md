@@ -42,8 +42,12 @@ yosys-abc -c "read_truth -xf external/iwls2022/benchmarks/ex51.truth; cec -n res
 | ex46 | 5 | 8 | 32 | 32 |
 | ex43 | 8 | 4 | 37 | 37 |
 | **ex29** | 9 | 1 | 39 | **37** |
+| ex49 | 7 | 10 | 39 | 39 |
 | **ex53** | 8 | 2 | 40 | **36** |
+| **ex20** | 9 | 9 | 56 | **52** |
+| **ex44** | 10 | 4 | 58 | **57** |
 | **ex60** | 12 | 3 | 67 | **64** |
+| **ex21** | 10 | 10 | 70 | **60** |
 
 The remaining tasks are still running. The contest results are from 2022, and
 newer tools may do better on some of these functions.

@@ -525,6 +525,41 @@ static u64 ee_truth_7485(u32 row)
 	return (u64)(!ilt) | (u64)(!igt) << 1;
 }
 
+static const char* magnitude_inputs[] = { "a", "b" };
+
+static u64 ee_truth_magnitude(u32 row, u32 bits)
+{
+	u32 mask = (1u << bits) - 1u;
+	u32 a    = row & mask;
+	u32 b    = (row >> bits) & mask;
+
+	return a > b ? 1u : a < b ? 2u : 4u;
+}
+
+static u64 ee_truth_cmp2(u32 row)
+{
+	return ee_truth_magnitude(row, 2);
+}
+
+static u64 ee_truth_cmp3(u32 row)
+{
+	return ee_truth_magnitude(row, 3);
+}
+
+static u64 ee_truth_cmp4(u32 row)
+{
+	return ee_truth_magnitude(row, 4);
+}
+
+static Problem ee_magnitude_problem(const char* name, u32 bits, u64 (*truth)(u32 row))
+{
+	u8      inputs[2]  = { (u8)bits, (u8)bits };
+	u8      outputs[3] = { 1, 1, 1 };
+	Problem problem    = { name, ee_task_new(2, inputs, 3, outputs, truth), magnitude_inputs, compare_outputs };
+
+	return problem;
+}
+
 static Problem ee_compare_problem(const char* name, u64 (*truth)(u32 row))
 {
 	u8      inputs[5]  = { 4, 4, 1, 1, 1 };
@@ -746,14 +781,22 @@ static void ee_trace_hook(void* user, u64 generation, const Individual* parent, 
 	if (improved || generation % EE_DASH_EVERY == 0)
 		ee_dash_point(trace->run, generation, parent->fitness.correct, total, parent->fitness.cost, improved || tick);
 
-	if (improved && ee_dash_live_better(parent->fitness.correct, parent->fitness.cost))
+	bool live     = improved && ee_dash_live_better(parent->fitness.correct, parent->fitness.cost);
+	bool families = improved && ee_dash_counting();
+
+	if (live || families)
 	{
 		Netlist* net = (Netlist*)malloc(sizeof(Netlist));
 
 		assert(net != NULL);
 
 		ee_individual_netlist(net, parent, task, node_count, trace->library);
-		ee_dash_live_set(trace->run, net, parent->fitness.correct, total, parent->fitness.cost);
+
+		if (families)
+			ee_dash_families(trace->run, net, trace->library);
+
+		if (live)
+			ee_dash_live_set(trace->run, net, parent->fitness.correct, total, parent->fitness.cost);
 
 		free(net);
 	}
@@ -3928,6 +3971,9 @@ static DWORD WINAPI ee_driver(LPVOID parameter)
 	Problem sqr4 = ee_square_problem("sqr4", 4, ee_truth_sqr4);
 	Problem isq8 = ee_root_problem("isqrt8", 8, ee_truth_isqrt8);
 	Problem sn85 = ee_compare_problem("sn7485", ee_truth_7485);
+	Problem cmp2 = ee_magnitude_problem("cmp2", 2, ee_truth_cmp2);
+	Problem cmp3 = ee_magnitude_problem("cmp3", 3, ee_truth_cmp3);
+	Problem cmp4 = ee_magnitude_problem("cmp4", 4, ee_truth_cmp4);
 	Problem s181 = ee_alu_problem("sn74181", ee_truth_74181);
 	Problem sub1 = ee_subtractor_problem("sub1", 1, ee_truth_sub1);
 	Problem sub2 = ee_subtractor_problem("sub2", 2, ee_truth_sub2);
@@ -3962,7 +4008,7 @@ static DWORD WINAPI ee_driver(LPVOID parameter)
 	assert(flat_nets  != NULL);
 
 	Problem* sequence[] = { &mul4 };
-	Problem* known[]    = { &add1, &add2, &add3, &add4, &mul2, &mul3, &mul4, &div2, &div3, &mux2, &mux4, &shl4, &shr4, &rol4, &ror4, &pop2, &pop4, &pop8, &sqr4, &isq8, &sn85, &s181, &sub1, &sub2, &sub3, &sub4 };
+	Problem* known[]    = { &add1, &add2, &add3, &add4, &mul2, &mul3, &mul4, &div2, &div3, &mux2, &mux4, &shl4, &shr4, &rol4, &ror4, &pop2, &pop4, &pop8, &sqr4, &isq8, &sn85, &cmp2, &cmp3, &cmp4, &s181, &sub1, &sub2, &sub3, &sub4 };
 	char     variable[32];
 	DWORD    length     = GetEnvironmentVariableA("EE_TASK", variable, sizeof(variable));
 	char*    chosen     = length > 0 && length < sizeof(variable) ? variable : NULL;
