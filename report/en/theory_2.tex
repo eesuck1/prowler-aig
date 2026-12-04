@@ -2,7 +2,7 @@
 
 \subsection{The $(1+4)$ strategy}\label{th:es}
 
-The population consists of a parent and $\lambda = 4$ offspring. This is the standard CGP scheme (Miller, 2011); the literature more precisely calls it $(1+\lambda)$-CGP, because it takes only selection from evolution strategies, without step-size self-adaptation (Kalkreuth, 2021, sec.~5). Each run has one parent. In one generation the parent makes four modified copies of itself, evaluates them on the whole truth table, and either stays the parent or gives way to the best copy. Fig.~\ref{th:fig-generation} shows this generation; the code is the loop over \texttt{EE\_LAMBDA} in the function \texttt{ee\_evolver\_run} (\texttt{ee\_evolve.h}).
+The population consists of a parent and $\lambda = 4$ offspring. This is the standard CGP scheme (Miller, 2011); the literature more precisely calls it $(1+\lambda)$-CGP, because it takes only selection from evolution strategies, without step-size self-adaptation (Kalkreuth, 2021, Sec.~5). Each run has one parent. In one generation the parent makes four modified copies of itself, evaluates them on the whole truth table, and either stays the parent or gives way to the best copy. Fig.~\ref{th:fig-generation} shows this generation; the code is the loop over \texttt{EE\_LAMBDA} in the function \texttt{ee\_evolver\_run} (\texttt{ee\_evolve.h}).
 
 \begin{figure}[H]
 \centering
@@ -42,12 +42,12 @@ The population consists of a parent and $\lambda = 4$ offspring. This is the sta
 
 A generation:
 \begin{enumerate}[label=\arabic*.]
-  \item Each offspring $q = 0, \dots, 3$ is a copy of the parent with one change applied. In the gate stage, even-numbered offspring receive a directed step (sections~\ref{th:directed} and~\ref{th:resub}), or one active mutation if there is none (section~\ref{th:single}). Odd-numbered offspring receive one active mutation plus $k - 1$ more, where $k$ comes from the step schedule (section~\ref{th:step}). Details are in Table~\ref{th:tab-mix}.
+  \item Each offspring $q = 0, \dots, 3$ is a copy of the parent with one change applied. In the gate stage, even-numbered offspring receive a directed step (Sections~\ref{th:directed} and~\ref{th:resub}), or one active mutation if there is none (Section~\ref{th:single}). Odd-numbered offspring receive one active mutation plus $k - 1$ more, where $k$ comes from the step schedule (Section~\ref{th:step}). Details are in Table~\ref{th:tab-mix}.
   \item The offspring are evaluated; the best is the one that no other offspring beats, and on a tie the later one.
   \item If the best offspring is no worse than the parent ($F_{\text{off}} \succeq F_{\text{par}}$), it becomes the parent. Ties are accepted too: this is neutral drift, which lets the genome change without changing fitness and move between circuits of equal quality. Turner and Miller (2015) showed that in CGP drift of inactive genes noticeably improves search on Boolean problems, and this benefit adds to the benefit of drift in active genes.
-  \item The module selection statistics are updated (section~\ref{th:weights}).
+  \item The module selection statistics are updated (Section~\ref{th:weights}).
 \end{enumerate}
-This scheme never accepts a worse offspring, so it is hill climbing with neutral steps. On Boolean problems, Kaufmann and Kalkreuth obtained with tuned simulated annealing a lower median number of evaluations to a correct circuit than with $(1+4)$ on all benchmarks except the two smallest and 8-bit parity (Kalkreuth, 2021, sec.~5.5). Sections~\ref{th:kick} and~\ref{th:debt} describe two ways of taking steps backwards.
+This scheme never accepts a worse offspring, so it is hill climbing with neutral steps. On Boolean problems, Kaufmann and Kalkreuth obtained with tuned simulated annealing a lower median number of evaluations to a correct circuit than with $(1+4)$ on all benchmarks except the two smallest and 8-bit parity (Kalkreuth, 2021, Sec.~5.5). Sections~\ref{th:kick} and~\ref{th:debt} describe two ways of taking steps backwards.
 
 \begin{example}[: one generation in numbers]
 The problem has 2 outputs and 8 rows, that is $c_{\max} = 16$ bits. We write fitness as a pair (correct bits, cost in AND); more correct bits is better, and on a tie the lower cost is better.
@@ -64,13 +64,13 @@ offspring 3 & $k = 1$ mutation & (13, 5) & broke one bit\\
 \bottomrule
 \end{tabular}
 \end{center}
-The best offspring, 2, is better than the parent, so it becomes the parent. Without offspring 2 the best would be offspring 0 with $F = (14, 5)$. It equals the parent and would be accepted as well: this is a neutral step. Offspring 3 cannot become the parent under any conditions while no debt is open (section~\ref{th:debt}). Before the solution a free cost also applies (section~\ref{th:fitness}): an offspring with the same number of correct bits is accepted even when it is more expensive, as long as the cost does not exceed the ceiling. So offspring 1 would be accepted if it were the best of the four. Here it loses to offspring 0, because the best is chosen by the usual order, where lower cost is better.
+The best offspring, 2, is better than the parent, so it becomes the parent. Without offspring 2 the best would be offspring 0 with $F = (14, 5)$. It equals the parent and would be accepted as well: this is a neutral step. Offspring 3 cannot become the parent under any conditions while no debt is open (Section~\ref{th:debt}). Before the solution a free cost also applies (Section~\ref{th:fitness}): an offspring with the same number of correct bits is accepted even when it is more expensive, as long as the cost does not exceed the ceiling. So offspring 1 would be accepted if it were the best of the four. Here it loses to offspring 0, because the best is chosen by the usual order, where lower cost is better.
 \end{example}
 
 \textbf{Which mutations the offspring receive.} The order in the code (\texttt{ee\_evolver\_run}) is as follows. First the directed steps are prepared for the whole generation. Then each of the four offspring mutates. The mode is set by the switches \texttt{EE\_DIRECTED\_ALL} and \texttt{EE\_RESUB\_ALL}; by default both equal 2 (the 50/50 mode).
 \begin{itemize}
-  \item \emph{Gate stage, circuit still incorrect.} Offspring 0 and 2 receive a directed mutation (section~\ref{th:directed}); each of them chooses its own node and input independently. Offspring 1 and 3 receive $k$ mutations, where $k = \mathrm{round}(0{,}25 \cdot \text{share of incorrect bits} \cdot |A|)$, $|A|$ is the number of active nodes, but at least one (section~\ref{th:step}).
-  \item \emph{Gate stage, circuit correct.} Offspring 0 and 2 receive resubstitution (section~\ref{th:resub}), each for its own random node. There are no incorrect bits, so $k$ rounds to 0, and offspring 1 and 3 receive one random active mutation.
+  \item \emph{Gate stage, circuit still incorrect.} Offspring 0 and 2 receive a directed mutation (Section~\ref{th:directed}); each of them chooses its own node and input independently. Offspring 1 and 3 receive $k$ mutations, where $k = \mathrm{round}(0.25 \cdot \text{share of incorrect bits} \cdot |A|)$, $|A|$ is the number of active nodes, but at least one (Section~\ref{th:step}).
+  \item \emph{Gate stage, circuit correct.} Offspring 0 and 2 receive resubstitution (Section~\ref{th:resub}), each for its own random node. There are no incorrect bits, so $k$ rounds to 0, and offspring 1 and 3 receive one random active mutation.
   \item \emph{Module stage.} There is neither directed mutation nor resubstitution: both operators work only with gates of width 1. Even offspring receive one mutation, odd offspring $k$.
 \end{itemize}
 If the directed operator finds no step for offspring 0 or 2, that offspring receives one ordinary active mutation, and the other even offspring keeps its step. This happens when all rows for the chosen input are don't-cares, or when no replacement in resubstitution reduces the cost. Therefore the shares of directed steps in Table~\ref{th:tab-mix} are upper bounds.
@@ -79,12 +79,12 @@ Switch values:
 \begin{itemize}
   \item \emph{2} (default): directed step in offspring 0 and 2, as described above.
   \item \emph{1}: directed step in all four offspring in every generation; the $k$-step remains only in an odd offspring whose choice failed.
-  \item \emph{0}: the old mode. With probability \texttt{EE\_DIRECTED\_RATE} $= 0{,}5$ (before the solution) or \texttt{EE\_RESUB\_RATE} $= 0{,}5$ (after the solution), one step is chosen for the whole generation and goes to one offspring, whose number is chosen uniformly from 0--3. The other offspring mutate as usual: even ones one mutation, odd ones $k$. The offspring with the directed step receives no extra mutations, even if its number is odd. If the operator finds no step, all four mutate as usual.
+  \item \emph{0}: the old mode. With probability \texttt{EE\_DIRECTED\_RATE} $= 0.5$ (before the solution) or \texttt{EE\_RESUB\_RATE} $= 0.5$ (after the solution), one step is chosen for the whole generation and goes to one offspring, whose number is chosen uniformly from 0--3. The other offspring mutate as usual: even ones one mutation, odd ones $k$. The offspring with the directed step receives no extra mutations, even if its number is odd. If the operator finds no step, all four mutate as usual.
 \end{itemize}
 
 \begin{table}[H]
 \centering
-\caption{Distribution of mutations among offspring in the 50/50 mode (\texttt{EE\_DIRECTED\_ALL} $=$ \texttt{EE\_RESUB\_ALL} $= 2$). The shares of directed steps are upper bounds: when the choice fails, offspring 0 or 2 receives one active mutation. In parentheses are the shares of the old mode (both switches $= 0$): offspring $q$ receives the directed step with probability $0{,}5 \cdot \tfrac14 = 12{,}5\,\%$, so the even offspring give $\tfrac24 \cdot (1 - \tfrac18) = 43{,}75\,\%$ single mutations, and the odd ones the same share of $k$-steps.}
+\caption{Distribution of mutations among offspring in the 50/50 mode (\texttt{EE\_DIRECTED\_ALL} $=$ \texttt{EE\_RESUB\_ALL} $= 2$). The shares of directed steps are upper bounds: when the choice fails, offspring 0 or 2 receives one active mutation. In parentheses are the shares of the old mode (both switches $= 0$): offspring $q$ receives the directed step with probability $0.5 \cdot \tfrac14 = 12.5\,\%$, so the even offspring give $\tfrac24 \cdot (1 - \tfrac18) = 43.75\,\%$ single mutations, and the odd ones the same share of $k$-steps.}
 \label{th:tab-mix}
 \begin{tabular}{@{}lccc@{}}
 \toprule
@@ -99,7 +99,7 @@ resubstitution (offspring 0, 2) & 0 & 50\,\% (12.5\,\%) & 0\\
 \bottomrule
 \end{tabular}
 \end{table}
-In the module stage after the solution $k$ also equals 0, and all four offspring receive one mutation. Close to the solution $k$ already equals 1 (section~\ref{th:step}), so the row ``$k$ mutations'' then in practice means the same single mutation.
+In the module stage after the solution $k$ also equals 0, and all four offspring receive one mutation. Close to the solution $k$ already equals 1 (Section~\ref{th:step}), so the row ``$k$ mutations'' then in practice means the same single mutation.
 
 \begin{note}
 \textbf{Why 50/50.} The modes were compared on DIV3. With \texttt{EE\_SALT} $= 7$ the old mode (switches $= 0$) gave 30 AND. The ``all directed'' mode (switches $= 1$) turned out worse: 31 AND, 7 of 32 runs were still incorrect at the end of the round, and their broken circuits compressed to 6--24 AND. The 50/50 mode reached 29 AND already in round~1. With \texttt{EE\_SALT} $= 11$ the old mode gave 31 AND in round~1 and 29 in round~2, and the 50/50 mode gave 29 already in round~1. So 50/50 became the default mode. This is one run per pair of mode and seed, so the advantage is measured only as reaching the same cost faster.
@@ -109,12 +109,12 @@ In the module stage after the solution $k$ also equals 0, and all four offspring
 
 A gene is chosen uniformly from all $G$ genes and changed. If the change touched the active part (the function gene of an active node, a used input of an active node, or an output gene), the mutation is complete. Otherwise the choice is repeated, and the inactive changes already made stay in the genome. This is the \emph{Single} method from Goldman and Punch (2013): it has no mutation rate parameter and spends no evaluations on offspring whose active part matches the parent's. The retained inactive changes give the drift of inactive genes that Turner and Miller (2015) found useful. The active part of the offspring always differs, but the circuit function may match the parent's, for example when an input switches to an equal signal; such an offspring gives a neutral step. If the share of genes whose change touches the active part equals $\rho$, the mutation makes $1/\rho$ attempts on average (geometric distribution).
 
-A change of the $\mathit{id}$ part picks another value from $[0, n + i)$, a change of the $\mathit{port}$ part picks another port of the source if it has more than one. The $\mathit{offset}$ part is described in section~\ref{th:invert}.
+A change of the $\mathit{id}$ part picks another value from $[0, n + i)$, a change of the $\mathit{port}$ part picks another port of the source if it has more than one. The $\mathit{offset}$ part is described in Section~\ref{th:invert}.
 
 \textbf{What exactly a mutation changes in the two stages.} Fig.~\ref{th:fig-genes} shows the genes of one node and one output.
 \begin{itemize}
-  \item \emph{Gate stage.} Every node is a two-input AND, and the function gene does not mutate at all. The mutation picks one of the four node genes (address or inversion flag of input 0 or input 1) or one of the two output genes. So every mutation is a rewiring: a node input or a circuit output takes another signal, or the same signal with the other polarity. Node functions do not change; only the connections change.
-  \item \emph{Module stage.} Here the function gene can mutate too. It picks a module from the library by adaptive weights (section~\ref{th:weights}): the AND primitive or one of the modules already found, for example a full adder. This is how library modules get into the circuit: a function gene mutation puts a module in place of a node, and the inputs of the new module are filled by the rules of section~\ref{th:inherit}. An input mutation in this stage changes the address, the source port (if the source module has several outputs), or the bus slice.
+  \item \emph{Gate stage.} Every node is a two-input AND, and the function gene does not mutate at all. The mutation picks one of the four node genes (address or inversion mark of input 0 or input 1) or one of the two output genes. So every mutation is a rewiring: a node input or a circuit output takes another signal, or the same signal with the other polarity. Node functions do not change; only the connections change.
+  \item \emph{Module stage.} Here the function gene can mutate too. It picks a module from the library by adaptive weights (Section~\ref{th:weights}): the AND primitive or one of the modules already found, for example a full adder. This is how library modules get into the circuit: a function gene mutation puts a module in place of a node, and the inputs of the new module are filled by the rules of Section~\ref{th:inherit}. An input mutation in this stage changes the address, the source port (if the source module has several outputs), or the bus slice.
 \end{itemize}
 
 \begin{figure}[H]
@@ -147,20 +147,20 @@ A change of the $\mathit{id}$ part picks another value from $[0, n + i)$, a chan
 The genome has nodes $n_0, \dots, n_5$, of which only $n_1$, $n_3$, $n_4$ are active. The mutation picks a gene at random.
 \begin{enumerate}[label=\arabic*.]
   \item Input 0 of node $n_2$ is chosen, and its address changes from $a$ to $n_0$. Node $n_2$ is inactive, so the change stays in the genome and the choice is repeated.
-  \item The inversion flag of output $y_0$ is chosen; $y_0$ was $n_4$ and becomes $\neg n_4$. An output is always active, so the mutation is complete.
+  \item The inversion mark of output $y_0$ is chosen; $y_0$ was $n_4$ and becomes $\neg n_4$. An output is always active, so the mutation is complete.
 \end{enumerate}
 The offspring differs from the parent in two genes, but the evaluation sees only the second change. The first change is drift of inactive genes: it may become useful later if $n_2$ ever becomes active.
 \end{example}
 
 \subsection{Directed mutation by the required value}\label{th:directed}
 
-The mechanism is implemented in \texttt{ee\_evolve.h} (\texttt{EE\_DIRECTED}, \texttt{EE\_DIRECTED\_RATE}). The current defaults are \texttt{EE\_DIRECTED} $= 1$ and \texttt{EE\_DIRECTED\_ALL} $= 2$: before the solution, offspring 0 and 2 of every generation receive a directed mutation (section~\ref{th:es}), including in the fan-out copies before the solution (section~\ref{th:fanout}). The probability $p_{\mathrm{dir}}$ (\texttt{EE\_DIRECTED\_RATE} $= 0{,}5$) applies only in the old mode \texttt{EE\_DIRECTED\_ALL} $= 0$. Counters per stage: how many times it was applied, how many times the offspring was accepted, and how many times it gave more correct bits. The table below was obtained with $p_{\mathrm{dir}} = 0{,}25$. The two passes with a forced constant on the input go through the same incremental cone evaluation as ordinary offspring, in the buffers of offspring 0 and 1 before their mutation. Rows with $e_0 \ne e_1$ are compared with bit counters over all outputs whose column changed. One such choice costs 0.4--0.9 of an ordinary generation (1.6--11~µs). Verified: $\rho$ matches enumeration of all rows, the chosen candidate has the highest score, the incremental fitness equals the full evaluation, and the address of the new source is less than $g$.
+The mechanism is implemented in \texttt{ee\_evolve.h} (\texttt{EE\_DIRECTED}, \texttt{EE\_DIRECTED\_RATE}). The current defaults are \texttt{EE\_DIRECTED} $= 1$ and \texttt{EE\_DIRECTED\_ALL} $= 2$: before the solution, offspring 0 and 2 of every generation receive a directed mutation (Section~\ref{th:es}), including in the fan-out copies before the solution (Section~\ref{th:fanout}). The probability $p_{\mathrm{dir}}$ (\texttt{EE\_DIRECTED\_RATE} $= 0.5$) applies only in the old mode \texttt{EE\_DIRECTED\_ALL} $= 0$. Counters per stage: how many times it was applied, how many times the offspring was accepted, and how many times it gave more correct bits. The table below was obtained with $p_{\mathrm{dir}} = 0.25$. The two passes with a forced constant on the input go through the same incremental cone evaluation as ordinary offspring, in the buffers of offspring 0 and 1 before their mutation. Rows with $e_0 \ne e_1$ are compared with bit counters over all outputs whose column changed. One such choice costs 0.4--0.9 of an ordinary generation (1.6--11~µs). Verified: $\rho$ matches enumeration of all rows, the chosen candidate has the highest score, the incremental fitness equals the full evaluation, and the address of the new source is less than $g$.
 
 \textbf{Measurements} (gate stage, 256 nodes, random start, identical seeds, Fisher's test for the share solved, Mann\,--\,Whitney for generations to solution, unsolved runs at the end of the ranking):
 \begin{center}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
-problem, budget & seeds & $p_{\mathrm{dir}}=0$ & $p_{\mathrm{dir}}=0{,}25$ & $p$ (Fisher) & $p$ (generations)\\
+problem, budget & seeds & $p_{\mathrm{dir}}=0$ & $p_{\mathrm{dir}}=0.25$ & $p$ (Fisher) & $p$ (generations)\\
 \midrule
 FA, 30\,000 & 200 & 200 & 200 & 1 & 0.0015\\
 MUL2, 60\,000 & 200 & 200 & 200 & 1 & $3\cdot10^{-28}$\\
@@ -171,7 +171,7 @@ ex60 output 2, $10^6$ & 16 & 0 & 0 & 1 & 1\\
 \bottomrule
 \end{tabular}
 \end{center}
-Median generations to solution: FA 2334 and 1573, MUL2 4562 and 1508, MUL3 209\,451 and 158\,839. On MUL3, $p_{\mathrm{dir}} = 0{,}1$ and $0{,}5$ gave 129 and 152 solutions out of 200. On ISQRT8, $p_{\mathrm{dir}} = 0{,}1$ and $0{,}5$ gave 20 and 28 solutions out of 120. On output 2 of ex60 (its support has 10 inputs, that is 1024 rows) no run solved the problem, but the mean number of correct bits at the end is worse with the mutation: 979.7 against 999.3 out of 1024 (Mann\,--\,Whitney $p = 2\cdot10^{-5}$). On DIV3 the trend is also worse, though not significant. So after these measurements the mutation was first switched off (\texttt{EE\_DIRECTED} $= 0$): it helps a lot on multiplication and small problems, and it hurts on ex60. A likely reason: greedy steps by $\rho$ quickly assemble a small circuit with a large share of correct rows, and the search gets stuck. Later it was switched on again with $p_{\mathrm{dir}} = 0{,}5$ for the fan-out: there it repairs the destroyed copies of the most accurate run, and greedy descent from many different points no longer collapses the search to one circuit. Later still the share was raised to two offspring out of four in every generation (the 50/50 mode, section~\ref{th:es}). There is no separate measurement on ex60 with these settings.
+Median generations to solution: FA 2334 and 1573, MUL2 4562 and 1508, MUL3 209\,451 and 158\,839. On MUL3, $p_{\mathrm{dir}} = 0.1$ and $0.5$ gave 129 and 152 solutions out of 200. On ISQRT8, $p_{\mathrm{dir}} = 0.1$ and $0.5$ gave 20 and 28 solutions out of 120. On output 2 of ex60 (its support has 10 inputs, that is 1024 rows) no run solved the problem, but the mean number of correct bits at the end is worse with the mutation: 979.7 against 999.3 out of 1024 (Mann\,--\,Whitney $p = 2\cdot10^{-5}$). On DIV3 the trend is also worse, though not significant. So after these measurements the mutation was first switched off (\texttt{EE\_DIRECTED} $= 0$): it helps a lot on multiplication and small problems, and it hurts on ex60. A likely reason: greedy steps by $\rho$ quickly assemble a small circuit with a large share of correct rows, and the search gets stuck. Later it was switched on again with $p_{\mathrm{dir}} = 0.5$ for the fan-out: there it repairs the destroyed copies of the most accurate run, and greedy descent from many different points no longer collapses the search to one circuit. Later still the share was raised to two offspring out of four in every generation (the 50/50 mode, Section~\ref{th:es}). There is no separate measurement on ex60 with these settings.
 
 \textbf{Idea.} A circuit is not differentiable, but it has a discrete analogue of the gradient: for each signal one can compute which value it should have in each row for the outputs to become correct. In genetic programming this is called semantic backpropagation (Pawlak, Wieloch, Krawiec, 2015), and for circuits in CGP the same technique is used by the SOMO operator (Hodan, Mrazek, Vasicek, 2020). Directed mutation replaces the random choice of a new node input with the choice of the existing signal that best matches the required value.
 
@@ -292,7 +292,7 @@ and input $k$ of node $g$ is rewired to the candidate with the highest $\mathrm{
 (the numbers here are illustrative). The sum is over all enabled runs of the stage.
 \begin{itemize}
   \item \emph{directed mutations}: how many times the directed mutation was applied, that is, the choice in steps 1--4 succeeded and the offspring received it. In the 50/50 mode each of the two offspring of a generation is counted separately.
-  \item \emph{accepted}: how many times the directed offspring was the best of the four and became the parent. This includes neutral steps (the same number of correct bits) and backward steps accepted on debt (section~\ref{th:debt}).
+  \item \emph{accepted}: how many times the directed offspring was the best of the four and became the parent. This includes neutral steps (the same number of correct bits) and backward steps accepted on debt (Section~\ref{th:debt}).
   \item \emph{more correct bits}: how many times the directed offspring was the best and had strictly more correct bits than the parent. These are real steps forward.
 \end{itemize}
 The ratio \emph{accepted}/\emph{directed mutations} shows how often a directed step wins selection, and \emph{more correct bits}/\emph{directed mutations} how often it actually fixes rows. An offspring that lost selection counts neither in \emph{accepted} nor in \emph{more correct bits}, even if by itself it was better than the parent.
@@ -314,19 +314,19 @@ candidates & problem inputs and active nodes with a lower address & all\\
 \end{tabular}
 \end{center}
 
-\textbf{Test plan (original).} Problems where a solution is hard to find: ex60 (output 2), ISQRT8, POP8 from scratch, 74181. Measure the number of generations and the time to the first solution with $p_{\mathrm{dir}} = 0$ and $0{,}25$ on the same seeds. The measurements above and the mode comparison on DIV3 partly covered this plan; ex60 and 74181 have not been measured separately yet.
+\textbf{Test plan (original).} Problems where a solution is hard to find: ex60 (output 2), ISQRT8, POP8 from scratch, 74181. Measure the number of generations and the time to the first solution with $p_{\mathrm{dir}} = 0$ and $0.25$ on the same seeds. The measurements above and the mode comparison on DIV3 partly covered this plan; ex60 and 74181 have not been measured separately yet.
 
 \subsection{Directed compression: resubstitution with don't-cares}\label{th:resub}
 
-\textbf{Status.} Implemented. The pass \texttt{ee\_resub\_run} runs in the SAT stage right after NPN table rewriting and works only with correct circuits (switch \texttt{EE\_RESUB} $= 1$). The mutation after the solution is enabled by the switch \texttt{EE\_RESUB\_MUTATION} $= 1$. By default \texttt{EE\_RESUB\_ALL} $= 2$: offspring 0 and 2 of every generation receive it, as with directed mutation before the solution (section~\ref{th:es}). The rate \texttt{EE\_RESUB\_RATE} $= 0{,}5$ applies only in the old mode \texttt{EE\_RESUB\_ALL} $= 0$. With both switches at zero the behaviour is the same as before the changes: an evolution run with fixed seeds gave bit-identical genomes. Measured numbers:
+\textbf{Status.} Implemented. The pass \texttt{ee\_resub\_run} runs in the SAT stage right after NPN table rewriting and works only with correct circuits (switch \texttt{EE\_RESUB} $= 1$). The mutation after the solution is enabled by the switch \texttt{EE\_RESUB\_MUTATION} $= 1$. By default \texttt{EE\_RESUB\_ALL} $= 2$: offspring 0 and 2 of every generation receive it, as with directed mutation before the solution (Section~\ref{th:es}). The rate \texttt{EE\_RESUB\_RATE} $= 0.5$ applies only in the old mode \texttt{EE\_RESUB\_ALL} $= 0$. With both switches at zero the behaviour is the same as before the changes: an evolution run with fixed seeds gave bit-identical genomes. Measured numbers:
 \begin{itemize}
   \item 2000 random correct circuits (3--8 inputs, up to 67 nodes): the care-row mask matched enumeration on all 817\,272 (node, row) pairs, and after each accepted replacement the circuit is correct on all rows.
   \item Evolved DIV3 and MUL3 circuits from the local SAT set (33--52 AND): the pass alone finds nothing, and NPN table rewriting gives the same numbers as before. After window rewriting (39/48/33/43/34/34 AND), resubstitution removes more nodes on three circuits out of six: DIV3 $39 \to 37$, $48 \to 47$ and $43 \to 41$; MUL3 stays at 34. In the SAT stage the pass currently runs only before the windows, so this gain is not taken there; a second call after the windows costs less than a millisecond. The pass takes 0.1--0.3~ms on 64 rows.
   \item The 74181 circuit from the reference book (93 AND, 16\,384 rows): rewriting gives 75, resubstitution alone 73, rewriting followed by resubstitution 70, and the reverse order 69. The resubstitution pass after rewriting takes about 4~ms.
-  \item Gate stage from a correct seed, 200\,000 generations, 8 seeds: without the mutation DIV3 stays at 52 AND for all seeds; with the mutation the mean cost is 48.4 ($p_{\mathrm{res}} = 0{,}25$), 48.0 ($0{,}5$) and 48.5 ($0{,}75$), with the best at 45. Every proposed replacement with positive gain passed selection. On MUL3 (37 AND) replacements are rare, and only one seed with $p_{\mathrm{res}} = 0{,}75$ reached 36.
+  \item Gate stage from a correct seed, 200\,000 generations, 8 seeds: without the mutation DIV3 stays at 52 AND for all seeds; with the mutation the mean cost is 48.4 ($p_{\mathrm{res}} = 0.25$), 48.0 ($0.5$) and 48.5 ($0.75$), with the best at 45. Every proposed replacement with positive gain passed selection. On MUL3 (37 AND) replacements are rare, and only one seed with $p_{\mathrm{res}} = 0.75$ reached 36.
 \end{itemize}
 
-\textbf{Idea.} Directed mutation (section~\ref{th:directed}) asks how to change an input so as to fix rows; a correct circuit has no such step. For compression the same required value answers a different question: can a node be replaced by an existing signal. If so, the node and its whole exclusive part disappear. This is resubstitution with observability don't-cares, which ABC performs with \texttt{resub} and \texttt{mfs} (Mishchenko, Brayton et al.). Our SAT windows (section~\ref{th:window}) use only don't-cares on the window input side, that is, combinations that never occur; they do not see don't-cares on the output side, where the node value is not observable anywhere. Resubstitution adds exactly those.
+\textbf{Idea.} Directed mutation (Section~\ref{th:directed}) asks how to change an input so as to fix rows; a correct circuit has no such step. For compression the same required value answers a different question: can a node be replaced by an existing signal. If so, the node and its whole exclusive part disappear. This is resubstitution with observability don't-cares, which ABC performs with \texttt{resub} and \texttt{mfs} (Mishchenko, Brayton et al.). Our SAT windows (Section~\ref{th:window}) use only don't-cares on the window input side, that is, combinations that never occur; they do not see don't-cares on the output side, where the node value is not observable anywhere. Resubstitution adds exactly those.
 
 \textbf{Step by step} (\texttt{ee\_shrink\_pick}, the parent circuit is correct):
 \begin{enumerate}[label=\arabic*.]
@@ -461,7 +461,7 @@ variant with a new node & replacement by an AND of two existing signals & yes\\
 
 At the start of the search the circuit is far from correct, and one mutation changes too little. Near the solution a large mutation almost always destroys what has been found. So the step size of the odd offspring depends on the share of errors:
 \[
-  k = \max\Big(1,\ \Big\lfloor 0{,}25 \Big(1 - \frac{c}{c_{\max}}\Big) |A| + 0{,}5 \Big\rfloor\Big).
+  k = \max\Big(1,\ \Big\lfloor 0.25 \Big(1 - \frac{c}{c_{\max}}\Big) |A| + 0.5 \Big\rfloor\Big).
 \]
 At $0\,\%$ correct bits a quarter of the active nodes changes, at $100\,\%$ one. Even offspring always have step 1, so refinement never stops. The activity mask stays the parent's for all $k$ mutations: the activity of the second and later mutations is checked against the parent, and changes made by the first mutation do not affect it.
 
@@ -502,12 +502,12 @@ $k$ at $|A| = 120$ & 30 & 15 & 6 & 3 & 2 & 1\\
 \end{figure}
 
 \begin{example}[: how $k$ is computed]
-The circuit has $|A| = 40$ active AND nodes, the problem has $c_{\max} = 512$ bits, and $c = 384$ are correct. The share of incorrect bits is $1 - 384/512 = 0{,}25$, so $0{,}25 \cdot 0{,}25 \cdot 40 = 2{,}5$, and after rounding $k = \lfloor 2{,}5 + 0{,}5 \rfloor = 3$. Offspring 1 and 3 receive 3 active mutations each, offspring 0 and 2 one each. After the solution $c = c_{\max}$, the expression gives 0, and the odd offspring also receive one mutation.
+The circuit has $|A| = 40$ active AND nodes, the problem has $c_{\max} = 512$ bits, and $c = 384$ are correct. The share of incorrect bits is $1 - 384/512 = 0.25$, so $0.25 \cdot 0.25 \cdot 40 = 2.5$, and after rounding $k = \lfloor 2.5 + 0.5 \rfloor = 3$. Offspring 1 and 3 receive 3 active mutations each, offspring 0 and 2 one each. After the solution $c = c_{\max}$, the expression gives 0, and the odd offspring also receive one mutation.
 \end{example}
 
 \subsection{Edge inversion}\label{th:invert}
 
-In an AIG the inversion flag is part of the third part of the gene, together with $\mathit{offset}$. For a slice of width 1, a mutation of this part inverts the flag with probability $1/2$ and picks another bit of the port with probability $1/2$. If there are no other bits (a port of width 1), the mutation always inverts the flag. For a slice wider than 1 the flag has no effect, and the mutation only shifts the slice. The inversion therefore lives on the edge, as in an AIG, and the genome needs no separate NOT nodes.
+In an AIG the inversion mark is part of the third part of the gene, together with $\mathit{offset}$. For a slice of width 1, a mutation of this part inverts the flag with probability $1/2$ and picks another bit of the port with probability $1/2$. If there are no other bits (a port of width 1), the mutation always inverts the flag. For a slice wider than 1 the flag has no effect, and the mutation only shifts the slice. The inversion therefore lives on the edge, as in an AIG, and the genome needs no separate NOT nodes.
 
 \begin{center}
 \small
@@ -538,13 +538,13 @@ The numbers are illustrative. The module stage allows the AND primitive, the ful
 \toprule
 module & trials $t_f$ & successes $s_f$ & weight $\frac{s_f+1}{t_f+2}$ & probability\\
 \midrule
-AND & 300 & 20 & 0{,}069 & 0 (current)\\
-FA & 40 & 9 & 0{,}238 & $0{,}238 / 0{,}738 = 32\,\%$\\
-MUX & 0 & 0 & 0{,}500 & $0{,}500 / 0{,}738 = 68\,\%$\\
+AND & 300 & 20 & 0.069 & 0 (current)\\
+FA & 40 & 9 & 0.238 & $0.238 / 0.738 = 32\,\%$\\
+MUX & 0 & 0 & 0.500 & $0.500 / 0.738 = 68\,\%$\\
 \bottomrule
 \end{tabular}
 \end{center}
-The untried MUX has the largest weight $1/2$ for now: the Laplace estimate gives new modules a chance. If after 20 trials MUX gives only one success, its weight drops to $2/22 = 0{,}09$, and FA will be chosen more often.
+The untried MUX has the largest weight $1/2$ for now: the Laplace estimate gives new modules a chance. If after 20 trials MUX gives only one success, its weight drops to $2/22 = 0.09$, and FA will be chosen more often.
 \end{example}
 
 \subsection{Input inheritance}\label{th:inherit}
@@ -591,12 +591,12 @@ modules, \texttt{EE\_BLOCKS\_ONLY} $= 1$ & 1 & library size & modules only\\
 
 \textbf{Why an island.} If $p$ active nodes are broken at random places, each damage is separate, and the cheapest fix is to revert the broken gene with one mutation. The search quickly returns to the same basin. If a connected region is broken, reverting it requires many coordinated mutations, and it is cheaper to assemble the region differently.
 
-\textbf{Island.} Let $A$ be the set of active nodes, and $H$ the undirected graph on $A$: an edge between two nodes if one is an input of the other. The target is $T = \max(1, \lfloor p |A| + 0{,}5 \rfloor)$ nodes.
+\textbf{Island.} Let $A$ be the set of active nodes, and $H$ the undirected graph on $A$: an edge between two nodes if one is an input of the other. The target is $T = \max(1, \lfloor p |A| + 0.5 \rfloor)$ nodes.
 \begin{enumerate}[label=\arabic*.]
   \item Choose $h \in \{1, 2, 3\}$ uniformly and $h$ centres uniformly from $A$ with replacement; a repeated centre is discarded, so there may be fewer than $h$ centres.
   \item Using breadth-first search from all centres at once over $H$ (inputs and consumers), mark nodes until $T$ are marked. The marked nodes form the islands $W$: layer by layer around each centre.
   \item Boundary $L$: all references by which the nodes of $W$ take signals from outside $W$ (task inputs or nodes outside $W$).
-  \item For each $i \in W$ in increasing address order: a new function uniformly among the non-hidden functions in $[\mathit{first}, \mathit{allowed})$, without adaptive weights, so that the kick stays exploration; each input uniformly from the references of $L$ with an address below $n + i$ and the nodes of $W$ with a lower address. In AIG an input of width 1 gets a random inversion flag.
+  \item For each $i \in W$ in increasing address order: a new function uniformly among the non-hidden functions in $[\mathit{first}, \mathit{allowed})$, without adaptive weights, so that the kick stays exploration; each input uniformly from the references of $L$ with an address below $n + i$ and the nodes of $W$ with a lower address. In AIG an input of width 1 gets a random inversion mark.
 \end{enumerate}
 Consumers outside the island refer to the same addresses, so the island keeps the same external interface: the region is destroyed and rebuilt from the same signals. The address order is preserved, so the circuit stays acyclic.
 
@@ -653,7 +653,7 @@ Consumers outside the island refer to the same addresses, so the island keeps th
 
 \textbf{When to kick.} Each run keeps its best individual $B$ separately from the parent. Let $g$ be the number of generations between two consecutive improvements of $B$. The run keeps a moving average
 \[
-  \bar g \leftarrow (1 - \alpha)\, \bar g + \alpha\, g, \qquad \alpha = 0{,}3,
+  \bar g \leftarrow (1 - \alpha)\, \bar g + \alpha\, g, \qquad \alpha = 0.3,
 \]
 and a stagnation threshold
 \[
@@ -661,17 +661,17 @@ and a stagnation threshold
 \]
 with $c = 8$, $S_{\min} = 50\,000$, $S_0 = 100\,000$, $S_{\max} = 200\,000$. A kick happens when more than $S$ generations have passed since the last strict improvement of the \emph{parent} or since the last kick. It must be the parent's improvements that are counted: after a kick the circuit recovers and improves often, although there is no new $B$ yet, and while it recovers there will be no next kick. The average $\bar g$ is computed over the improvements of $B$, so the threshold reflects the real progress rate of the run. A run that improves often gets a kick soon after stagnating; a slow one waits longer.
 
-\textbf{Explorers.} Kicking all runs at once works badly: the first version with $S_{\min} = 20\,000$ on MUL3 gave 771 kicks in the gate stage (about one per 20 thousand generations in each run), none gave a new best, and the result was 38 against 37 without kicks. The circuit had no time to recover after the destruction. Therefore, for each epoch $X = 4$ runs out of 16 (now, with 32 runs, 8) are chosen at random, and only they can be kicked. The rest work as plain $(1+4)$, and a run that has just stopped being an explorer has a whole epoch to recover. Over a stage of five epochs each run is an explorer $5 \cdot 4 / 16 = 1{,}25$ times on average. When a run becomes an explorer, its stagnation count starts anew.
+\textbf{Explorers.} Kicking all runs at once works badly: the first version with $S_{\min} = 20\,000$ on MUL3 gave 771 kicks in the gate stage (about one per 20 thousand generations in each run), none gave a new best, and the result was 38 against 37 without kicks. The circuit had no time to recover after the destruction. Therefore, for each epoch $X = 4$ runs out of 16 (now, with 32 runs, 8) are chosen at random, and only they can be kicked. The rest work as plain $(1+4)$, and a run that has just stopped being an explorer has a whole epoch to recover. Over a stage of five epochs each run is an explorer $5 \cdot 4 / 16 = 1.25$ times on average. When a run becomes an explorer, its stagnation count starts anew.
 
-\textbf{Where kicks act.} In the gate stage the 4 explorers, chosen anew every epoch, can be kicked. In the module stage all runs that are already solved become explorers. A measurement showed that without kicks this stage does not make solved seeds cheaper (MUL3: 39 $\to$ 39 in all 16 runs), that is, these runs are idle, and a kick at the block level risks nothing. Unsolved runs in the module stage work without kicks. Optimisation of module bodies runs as a single run without kicks.
+\textbf{Where kicks act.} In the gate stage the explorers (4 of 16 runs, 8 of 32), chosen anew every epoch, can be kicked. In the module stage all runs that are already solved become explorers. A measurement showed that without kicks this stage does not make solved seeds cheaper (MUL3: 39 $\to$ 39 in all 16 runs), that is, these runs are idle, and a kick at the block level risks nothing. Unsolved runs in the module stage work without kicks. Optimisation of module bodies runs as a single run without kicks.
 
 \textbf{What the stage returns.} The stage returns the parent if it is not worse than $B$, otherwise $B$. After a kick a run may recover to the same cost but with a different structure. Then the new structure goes to the next stage, and the gate stage starts from another basin. If recovery fails, $B$ is returned, so the result of the stage is never worse.
 
 \textbf{Kick strength.} Let $f$ be the number of consecutive kicks after which $B$ did not improve. Then
 \[
-  p = \min\!\big(p_{\max},\ p_0 \cdot 2^{f}\big), \qquad p_0 = 0{,}05,\quad p_{\max} = 0{,}2 .
+  p = \min\!\big(p_{\max},\ p_0 \cdot 2^{f}\big), \qquad p_0 = 0.05,\quad p_{\max} = 0.2 .
 \]
-The first kick is small, each unsuccessful one doubles the next, and a new best resets $f$ to zero. With $p_0 = 0{,}05$ and $p_{\max} = 0{,}2$ there are only three strength levels: $0{,}05$, $0{,}1$, $0{,}2$. This is the rule of basic variable neighborhood search (Mladenović, Hansen, 1997): the neighbourhood grows until an exit is found. Lourenço et al. (2003, Sec.~3.2) describe the same dependence: too small a perturbation returns the search to the same basin, too large a one turns ILS into a random restart, and the best strength depends on the problem.
+The first kick is small, each unsuccessful one doubles the next, and a new best resets $f$ to zero. With $p_0 = 0.05$ and $p_{\max} = 0.2$ there are only three strength levels: $0.05$, $0.1$, $0.2$. This is the rule of basic variable neighborhood search (Mladenović, Hansen, 1997): the neighbourhood grows until an exit is found. Lourenço et al. (2003, Sec.~3.2) describe the same dependence: too small a perturbation returns the search to the same basin, too large a one turns ILS into a random restart, and the best strength depends on the problem.
 
 \textbf{Consequences.}
 \begin{itemize}
@@ -896,7 +896,7 @@ We have not found exactly this combination, that is, a reversible cone swap insi
 
 \subsection{Fan-out from the leader}\label{th:fanout}
 
-The mechanism is implemented in \texttt{main.c} (\texttt{ee\_fanout\_stage}, \texttt{ee\_fanout\_copy}) and \texttt{ee\_evolve.h} (\texttt{ee\_cone\_kick}). It is turned on by \texttt{EE\_FANOUT} (default 1); the parameters are set by \texttt{EE\_FANOUT\_ROUNDS} ($\tau_0 = 2$), \texttt{EE\_FANOUT\_LEADERS} ($L = 3$) and \texttt{EE\_FANOUT\_RHO} ($\rho = 0{,}10$). With \texttt{EE\_FANOUT = 0} the program behaves as it did before the fan-out.
+The mechanism is implemented in \texttt{main.c} (\texttt{ee\_fanout\_stage}, \texttt{ee\_fanout\_copy}) and \texttt{ee\_evolve.h} (\texttt{ee\_cone\_kick}). It is turned on by \texttt{EE\_FANOUT} (default 1); the parameters are set by \texttt{EE\_FANOUT\_ROUNDS} ($\tau_0 = 2$), \texttt{EE\_FANOUT\_LEADERS} ($L = 3$) and \texttt{EE\_FANOUT\_RHO} ($\rho = 0.10$). With \texttt{EE\_FANOUT = 0} the program behaves as it did before the fan-out.
 
 \textbf{Idea.} When the best circuit does not change for several rounds in a row, all runs circle around one local minimum: migration (still on at that time) copied the leader into the worst runs, and diversity vanished. The fan-out does the opposite: at the end of a round the leader is copied into all runs, but each copy except one is destroyed at a different place, in whole cones. So 31 copies start the next round from different points around the leader: these are shots from the minimum in different directions of the landscape. The copies stay close to the leader (about 90\,\% of nodes are shared), so the search explores neighbouring basins and does not start from scratch.
 
@@ -958,7 +958,7 @@ parameter & meaning & value\\
 \midrule
 $\tau_0$ & rounds without improvement before a fan-out & 2\\
 $L$ & number of leaders & 3\\
-$\rho$ & share of active nodes in the cone & 0{,}10\\
+$\rho$ & share of active nodes in the cone & 0.10\\
 unchanged copies & per leader & 1\\
 \bottomrule
 \end{tabular}
@@ -1026,7 +1026,7 @@ Then each copy starts the next round correct, and the search immediately minimis
 parameter & values & meaning\\
 \midrule
 cone size & 8, 12, 16, 24 gates & destruction strength\\
-control & with probability 0{,}25 & copies without destruction\\
+control & with probability 0.25 & copies without destruction\\
 share of runs & 1/3, 2/3, all & how many copies to scatter; the rest squeeze the leaders\\
 leaders & 1, 3 & from how many distinct circuits to scatter\\
 stagnation $S_{\mathrm{fan}}$ & 1, 2, 4 epochs & how long to wait after recovery\\
@@ -1045,7 +1045,7 @@ At first the cone size grid was 4, 8, 16, but a 4-gate cone barely perturbed the
 \begin{itemize}
   \item \texttt{EE\_FANOUT\_EVENT} $= 1$: event trigger at an epoch boundary of the gate stage. The end-of-round fan-out is then off, so that every fan-out gets into the log and has the same result measure. With 0 the old round-based trigger works.
   \item The parameters are fixed. Cone size \texttt{EE\_FANOUT\_CONE} $= 8$ gates. Share of copies \texttt{EE\_FANOUT\_THIRDS} $= 1$, that is, a third of the non-leader runs, rounded up. Number of leaders \texttt{EE\_FANOUT\_LEADERS} $= 3$. Stagnation \texttt{EE\_FANOUT\_STALL} $= 4$ epochs, for the first fan-out of a task as well. The patch takes copies that lack at most $\max(c_{\max}/8,\ 256)$ correct bits (\texttt{ee\_patch\_reach}).
-  \item \texttt{EE\_FANOUT\_PATIENCE} $= 4$: the largest number of epochs to wait for recovery; without this limit the fan-out was blocked forever when copies went into debt and stayed wrong (on ex60 rounds 3--4 passed without a fan-out), \texttt{EE\_FANOUT\_RECOVER} $= 0{,}75$ ($q_{\mathrm{rec}}$), \texttt{EE\_FANOUT\_LOG} $=$ \texttt{assets/fanout\_log3.csv}.
+  \item \texttt{EE\_FANOUT\_PATIENCE} $= 4$: the largest number of epochs to wait for recovery; without this limit the fan-out was blocked forever when copies went into debt and stayed wrong (on ex60 rounds 3--4 passed without a fan-out), \texttt{EE\_FANOUT\_RECOVER} $= 0.75$ ($q_{\mathrm{rec}}$), \texttt{EE\_FANOUT\_LOG} $=$ \texttt{assets/fan-out\_log3.csv}.
 \end{itemize}
 Recovery means that the best circuit of a copy is correct again. Stagnation is counted in epochs of gate stages and carries over between rounds: if a stage ended earlier, the count continues in the next one. The fan-out does not fire while the stage has no verified correct run, nor after the last epoch of a stage. The leaders stay unchanged, so the best cost of the stage does not get worse. The worst runs become copies; the destroyed circuit becomes the copy's best circuit, and the run then follows its own line. The module stage has no event-driven fan-out: it has no flat circuit and no patch.
 

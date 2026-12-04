@@ -14,8 +14,9 @@ live in a raylib window.
 
 The [IWLS 2022 programming contest](external/iwls2022) asked for AIGs with the
 fewest AND nodes for 100 functions given as truth tables, up to 16 inputs. We
-ran the 38 tasks with the smallest contest records so far and found a circuit
-for 35 of them: 8 are smaller than the best contest submission, 22 equal it and
+have run 38 tasks so far, taken in order of the contest record up to 77 (ex38
+and ex47 crashed and wait for a rerun, ex13 and ex14 are not run yet), and found
+a circuit for 35 of them: 8 are smaller than the best contest submission, 22 equal it and
 5 are larger. Every circuit is in [`results/iwls2022`](results/iwls2022) as
 AIGER and was checked against the truth table with ABC:
 

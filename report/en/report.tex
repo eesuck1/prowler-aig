@@ -15,7 +15,7 @@
 \begin{itemize}
   \item on the 35 IWLS 2022 contest tasks where a circuit was found, ours is smaller than the best contest submission on eight tasks (ex21: 60 against 70, ex20: 52 against 56, ex53: 36 against 40), equal on 22 and larger on five; the sum of AND nodes over these tasks is 1214 against 1234 for the sum of contest records; every circuit was checked with \texttt{cec} in ABC;
   \item on arithmetic in AIG: MUL3 31 against 37 in our ABC run, DIV3 29 against 31, ISQRT8 33 against 36, MUL4 from scratch 73 against 83 (Miyasaka et al., MLCAD 2025, report 69);
-  \item on small tasks evolution, ABC and SAT agree on proven minima (FA 7, MUL2 8, DIV2 11, MUX4 9, CMP2 9);
+  \item on small tasks evolution, ABC and SAT agree on proven minima (FA 7, MUL2 8, DIV2 11), and evolution also finds the SAT-proven minima MUX4 9 and CMP2 9;
   \item the SAT tool proves minima up to 10--15 nodes.
 \end{itemize}
 Part~I describes the method, Part~II the results.

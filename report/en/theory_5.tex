@@ -6,9 +6,9 @@
 
 \section{Templates: the structures an engineer thinks in (plan)}\label{th:templates}
 
-\textbf{Motivation.} A library module (section~\ref{th:library}) is a concrete function with a fixed number of inputs: MUL4, a three-bit adder, DIV3. It helps only where exactly the same function occurs. An engineer thinks differently. He sees a shape: here a tree over several signals, here a carry chain, here a layer of identical comparisons, here a selection over select bits. The shape is the same on 3 inputs and on 12; only the width and the cell it is built from change.
+\textbf{Motivation.} A library module (Section~\ref{th:library}) is a concrete function with a fixed number of inputs: MUL4, a three-bit adder, DIV3. It helps only where exactly the same function occurs. An engineer thinks differently. He sees a shape: here a tree over several signals, here a carry chain, here a layer of identical comparisons, here a selection over select bits. The shape is the same on 3 inputs and on 12; only the width and the cell it is built from change.
 
-The hint came from the sorters ex16--ex27. On ex20 (9 inputs) evolution from scratch found 52 AND, on ex21 (10 inputs) 60 AND. The best known comparator networks have 25 and 29 comparators, that is 50 and 58 AND. In both cases the gap is 2 AND, the cost of one comparator, and at first we concluded that evolution was assembling something close to a network. Analysis of the ex20 circuit did not confirm this (section~\ref{rs:small}): it is built as a ones counter with a threshold decoder, which is a different structure. The conclusion about templates stays the same: point mutations cannot move from one structure to the other, because that requires rearranging a whole layer of the circuit.
+The hint came from the sorters ex16--ex27. On ex20 (9 inputs) evolution from scratch found 52 AND, on ex21 (10 inputs) 60 AND. The best known comparator networks have 25 and 29 comparators, that is 50 and 58 AND. In both cases the gap is 2 AND, the cost of one comparator, and at first we concluded that evolution was assembling something close to a network. Analysis of the ex20 circuit did not confirm this (Section~\ref{rs:small}): it is built as a ones counter with a threshold decoder, which is a different structure. The conclusion about templates stays the same: point mutations cannot move from one structure to the other, because that requires rearranging a whole layer of the circuit.
 
 We deliberately do not use ready-made networks as seeds. The goal is to give the search a vocabulary of shapes and see whether it assembles good circuits from them on its own, and then to teach it to extract new shapes from its own solutions.
 
@@ -37,7 +37,7 @@ selection \texttt{MUXTREE} & 2:1 multiplexer & $3(2^s-1)$ & selection by $s$ bit
 counter \texttt{COUNT} & full adder & $\approx 7$ per adder & majority, threshold functions \\
 \bottomrule
 \end{tabular}
-\caption{The first set of templates. Costs are approximate; the library generator gives the exact ones (section~\ref{th:tpl-first}).}\label{th:tpl-table}
+\caption{The first set of templates. Costs are approximate; the library generator gives the exact ones (Section~\ref{th:tpl-first}).}\label{th:tpl-table}
 \end{table}
 
 \begin{figure}[H]
@@ -99,7 +99,7 @@ Then comes an ordinary run: the module stage assembles a circuit from blocks, wh
 \end{enumerate}
 Test tasks: the sorters ex20 and ex21 (we expect \texttt{LAYER}), majority ex10--ex15 (\texttt{COUNT}, \texttt{TREE}), arithmetic from ex50--ex67 (\texttt{CHAIN}) and one Espresso task as a control without explicit structure.
 
-The result on ex20 is given in section~\ref{rs:small}: the cost is the same (52), and the search took only small trees from the templates. Inserting a template into an already correct circuit requires several coordinated gene changes at once, so the next step is a move ``insert a template and repair it with a SAT patch''.
+The result on ex20 is given in Section~\ref{rs:small}: the cost is the same (52), and the search took only small trees from the templates. Inserting a template into an already correct circuit requires several coordinated gene changes at once, so the next step is a move ``insert a template and repair it with a SAT patch''.
 
 Limitation of the first version: the width does not mutate. For the search, \texttt{LAYER\_CS\_3} and \texttt{LAYER\_CS\_4} are two different blocks, and the only way to go from one to the other is to replace the block. A real template gene with a width parameter will be the next step if the experiment shows that templates are useful at all.
 
@@ -107,7 +107,7 @@ Limitation of the first version: the width does not mutate. For the search, \tex
 
 Compression happens at three levels.
 
-\textbf{1. The cell.} It has 2--5 inputs, and exact SAT (section~\ref{th:local}) finds an optimal circuit for it in seconds. This is done once.
+\textbf{1. The cell.} It has 2--5 inputs, and exact SAT (Section~\ref{th:local}) finds an optimal circuit for it in seconds. This is done once.
 
 \textbf{2. The instance in a circuit.} After expansion the template becomes ordinary gates, and the existing gate stage takes over: neighbouring cells share common signals, constants propagate, don't-care values appear. This is where the template is fitted to the rest of the circuit, and this is where we most often save gates.
 
@@ -115,14 +115,14 @@ Compression happens at three levels.
 \[
   F(\text{recipe}) = \sum_{n=4}^{8} \bigl[\text{correct on } n\bigr] \cdot \bigl(c_{\max}(n) - c(n)\bigr).
 \]
-Proving a recipe correct for all $n$ in general is hard. We do not need it: every concrete circuit still goes through an equivalence check (section~\ref{th:cegis}), so a false generalisation costs only time and never yields an incorrect circuit. This kind of search for programs that build a circuit of arbitrary size has already been done in self-modifying CGP (Harding, Miller, Banzhaf): it produced parity and an adder that are correct for any $n$.
+Proving a recipe correct for all $n$ in general is hard. We do not need it: every concrete circuit still goes through an equivalence check (Section~\ref{th:cegis}), so a false generalisation costs only time and never yields an incorrect circuit. This kind of search for programs that build a circuit of arbitrary size has already been done in self-modifying CGP (Harding, Miller, Banzhaf): it produced parity and an adder that are correct for any $n$.
 
 \subsection{Learning templates (plan)}\label{th:tpl-learn}
 
 We already have a corpus for learning: the verified IWLS circuits, MUL4 and the \texttt{best.lib} modules. The learning scheme follows DreamCoder (Ellis et al.), Stitch (Bowers et al.) and babble (Cao et al.), carried over from programs to circuits.
 
 \begin{enumerate}[label=\arabic*.]
-  \item \textbf{Canonicalisation.} For each node, cuts of up to 4 inputs are enumerated, and the cut function is reduced to its NPN class using the table from section~\ref{th:rewrite4}. This way the same logic written differently ($a \land b$ and $b \land a$, double inversion, a different tree shape) gets one name. In babble, e-graphs play the same role.
+  \item \textbf{Canonicalisation.} For each node, cuts of up to 4 inputs are enumerated, and the cut function is reduced to its NPN class using the table from Section~\ref{th:rewrite4}. This way the same logic written differently ($a \land b$ and $b \land a$, double inversion, a different tree shape) gets one name. In babble, e-graphs play the same role.
   \item \textbf{Finding repetitions.} Identical cells connected identically: the output of cell $i$ goes into cell $i+1$ (chain), cells on different pairs of signals (layer), cells merge $k$ signals into one (tree).
   \item \textbf{Anti-unification} (Plotkin, 1970). Two similar fragments are matched, and the places where they differ become parameters. A 3-input AND tree and a 5-input AND tree give the template \texttt{TREE(AND, }$k$\texttt{)}, and an AND tree and an XOR tree of the same shape give \texttt{TREE(}$\mathit{op}$\texttt{, }$k$\texttt{)}.
   \item \textbf{Selection by description length.} A template $T$ is accepted if the whole corpus is written more briefly with it:

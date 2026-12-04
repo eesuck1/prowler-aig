@@ -6,13 +6,13 @@
 
 \textbf{Tasks.} Adders FA (ADD1) and ADD4, multipliers MUL2, MUL3, MUL4, dividers DIV2 and DIV3 with the RISC-V rule for division by zero ($q$ all ones, $r = a$). Each task is given by a full truth table, so the correctness of a circuit is checked on all rows, without sampling.
 
-\textbf{Two cost measures} (section~\ref{th:cost}). The NAND measure counts two-input NAND gates; an inverter $\mathrm{NAND}(x,x)$ costs 1. The AIG measure counts AND nodes; inversion on an edge is free. ABC works in the AIG measure, and the IWLS 2022--2023 contests on synthesis from truth tables (Miyasaka et al., 2025) count cost in it, so comparison with the literature makes sense in this measure. The EPFL suite (Amarú, Gaillardon, De Micheli, 2015) keeps records in a different measure, the number of LUT-6, and on much wider circuits (a 256-input adder, a 64×64 multiplier), so it gives no direct records for our 4--8-input tasks.
+\textbf{Two cost measures} (Section~\ref{th:cost}). The NAND measure counts two-input NAND gates; an inverter $\mathrm{NAND}(x,x)$ costs 1. The AIG measure counts AND nodes; inversion on an edge is free. ABC works in the AIG measure, and the IWLS 2022--2023 contests on synthesis from truth tables (Miyasaka et al., 2025) count cost in it, so comparison with the literature makes sense in this measure. The EPFL suite (Amarú, Gaillardon, De Micheli, 2015) keeps records in a different measure, the number of LUT-6, and on much wider circuits (a 256-input adder, a 64×64 multiplier), so it gives no direct records for our 4--8-input tasks.
 
 \textbf{Three sources of numbers.}
 \begin{itemize}
   \item \emph{Evolution} (this project): rounds with a module stage and a gate stage, mining, rewriting, and since 12.2026 also fan-out and the SAT stage. Early runs had 16 runs on 16 threads, later ones 32 runs on the same 16 threads. The settings are given next to each result.
-  \item \emph{Exact SAT synthesis} (\texttt{tools/ee\_exact.py}, \texttt{tools/ee\_exact\_aig.py}, CaDiCaL 1.5.3): $k$ is tried from 1 upward. UNSAT for all $k \le K$ proves that no circuit with $K$ nodes or fewer exists (theorem in section~\ref{th:sat}).
-  \item \emph{ABC} inside Yosys (OSS CAD Suite, native build, \texttt{tools/ee\_yosys.py}): each task is given both as a formula and as a table, with three scenarios (standard, \texttt{resyn2} with \texttt{dch}, \texttt{\&deepsyn} for 30\,s), and the best of all runs is taken. \texttt{\&deepsyn} uses randomness and a time limit, so two runs give slightly different numbers; the tables show the best of them. The ABC budget here is much smaller than usual for \texttt{\&deepsyn}: in the literature it is run for 10\,min with 48 seeds (Miyasaka et al., 2025) or for hours with time equal to the competitor's time (Reichl, Slivovsky, Szeider, 2024). So the ABC numbers in this section mean ``ABC in half a minute''. What ABC gives with the full budget we have not measured yet (section~\ref{rs:open}).
+  \item \emph{Exact SAT synthesis} (\texttt{tools/ee\_exact.py}, \texttt{tools/ee\_exact\_aig.py}, CaDiCaL 1.5.3): $k$ is tried from 1 upward. UNSAT for all $k \le K$ proves that no circuit with $K$ nodes or fewer exists (theorem in Section~\ref{th:sat}).
+  \item \emph{ABC} inside Yosys (OSS CAD Suite, native build, \texttt{tools/ee\_yosys.py}): each task is given both as a formula and as a table, with three scenarios (standard, \texttt{resyn2} with \texttt{dch}, \texttt{\&deepsyn} for 30\,s), and the best of all runs is taken. \texttt{\&deepsyn} uses randomness and a time limit, so two runs give slightly different numbers; the tables show the best of them. The ABC budget here is much smaller than usual for \texttt{\&deepsyn}: in the literature it is run for 10\,min with 48 seeds (Miyasaka et al., 2025) or for hours with time equal to the competitor's time (Reichl, Slivovsky, Szeider, 2024). So the ABC numbers in this section mean ``ABC in half a minute''. What ABC gives with the full budget we have not measured yet (Section~\ref{rs:open}).
 \end{itemize}
 
 \subsection{Summary in the NAND measure}\label{rs:nand}
@@ -64,8 +64,8 @@ MUL4 & ?        & \textbf{73} & 83 & from scratch: round 1 74, round 5 73; earli
 \textbf{What follows from this.}
 \begin{itemize}
   \item On small tasks (FA, MUL2, DIV2) evolution, ABC and SAT meet at one point. For all three this point is a proved minimum: FA $k = 6$, MUL2 $k = 7$ and DIV2 $k = 10$ give UNSAT. The proof for DIV2 at $k = 10$ took 7\,664\,s, over two hours, against 167\,s at $k = 9$.
-  \item On 3 bits ABC was at first much stronger: the first DIV3 runs from scratch gave 45--52 versus 31. After kicks, a start from the best unsolved circuit and local SAT we have 32, one node more than ABC (sections~\ref{rs:kicks} and~\ref{rs:local}), and with the new rules 31, equal to ABC (section~\ref{rs:rules}). From the textbook start of 39, evolution brings MUL3 down to 37 and stays there, ABC gives the same 37, and local SAT turns this circuit into 34.
-  \item After fan-out was introduced (section~\ref{th:fanout}) all three stuck tasks moved. On MUL3 and ISQRT8 the breakthroughs mostly appeared right after fan-out: MUL3 34, 33, 32, \textbf{31}; ISQRT8 39, 36, 34, later \textbf{33}. In later runs DIV3 went down from 31 to 30 and \textbf{29}. Each new circuit was written to \texttt{best.lib} only after checking on all rows. All three are now smaller than our ABC run (37, 36, 31); the caveat about the fairness of this comparison is in section~\ref{rs:open}.
+  \item On 3 bits ABC was at first much stronger: the first DIV3 runs from scratch gave 45--52 versus 31. After kicks, a start from the best unsolved circuit and local SAT we have 32, one node more than ABC (Sections~\ref{rs:kicks} and~\ref{rs:local}), and with the new rules 31, equal to ABC (Section~\ref{rs:rules}). From the textbook start of 39, evolution brings MUL3 down to 37 and stays there, ABC gives the same 37, and local SAT turns this circuit into 34.
+  \item After fan-out was introduced (Section~\ref{th:fanout}) all three stuck tasks moved. On MUL3 and ISQRT8 the breakthroughs mostly appeared right after fan-out: MUL3 34, 33, 32, \textbf{31}; ISQRT8 39, 36, 34, later \textbf{33}. In later runs DIV3 went down from 31 to 30 and \textbf{29}. Each new circuit was written to \texttt{best.lib} only after checking on all rows. All three are now smaller than our ABC run (37, 36, 31); the caveat about the fairness of this comparison is in Section~\ref{rs:open}.
   \item The ABC numbers were checked independently: the circuit output by ABC was simulated on all 64 rows of our table with the RISC-V rule, with no errors. The spread within ABC is large and depends on the start: DIV3 from the formula \texttt{a / b} gives 35 with the standard scenario and 31 with \texttt{\&deepsyn}, from the bare table 59 and 32.
   \item Compared with NAND, the picture is reversed. The reason is that the optimal structures of the two measures differ. In NAND evolution wins on inverters: each saved inverter is worth a gate, and it finds circuits where a negated signal goes on without an inverter. In AIG inverters are free, this advantage disappears, and what remains is a comparison of one search against another.
 \end{itemize}
@@ -98,7 +98,7 @@ start from the unsolved circuit of 32 & 383/384, 32 & 32 & 32 & 32 & \textbf{33}
 
 \subsection{Local SAT: prototype}\label{rs:local}
 
-The prototype \texttt{tools/ee\_patch.py} implements the patch and window replacement from section~\ref{th:local}: windows of up to 6 boundary signals and 8 nodes, a solver budget of $2 \cdot 10^5$ conflicts per formula. The idea itself is known: exact synthesis of subcircuits in turn, with a search for $k$ from the current size down to UNSAT, is called SLIM (Kulikov, Pechenev, Slezkin, 2022), and a variant with multi-output windows and don't-care values taken from the surrounding circuit was described by Reichl, Slivovsky and Szeider (2024). Our prototype is a simplified version of the latter: don't-care values are taken only from boundary combinations that occur on the full table.
+The prototype \texttt{tools/ee\_patch.py} implements the patch and window replacement from Section~\ref{th:local}: windows of up to 6 boundary signals and 8 nodes, a solver budget of $2 \cdot 10^5$ conflicts per formula. The idea itself is known: exact synthesis of subcircuits in turn, with a search for $k$ from the current size down to UNSAT, is called SLIM (Kulikov, Pechenev, Slezkin, 2022), and a variant with multi-output windows and don't-care values taken from the surrounding circuit was described by Reichl, Slivovsky and Szeider (2024). Our prototype is a simplified version of the latter: don't-care values are taken only from boundary combinations that occur on the full table.
 \begin{center}\small
 \begin{tabular}{@{}p{0.25\linewidth}p{0.42\linewidth}p{0.15\linewidth}l@{}}
 \toprule
@@ -117,7 +117,7 @@ DIV3, 32 AND, correct & windows up to 11 nodes and 8 boundary: nothing & 32 AND 
 
 \textbf{Window limit on DIV3.} On the 32-AND DIV3 circuit, windows of up to 11 nodes and 8 boundary signals found nothing. This means that 32 is a local minimum with respect to the windows the algorithm collected and within the conflict budget: windows where the solver exhausted the budget do not prove that no smaller replacement exists. Most likely, reaching 31 requires a different architecture.
 
-\textbf{Solver in C.} The same thing on our own CDCL from \texttt{include/ee\_sat.h} (section~\ref{th:cdcl}) gives the same results: patch $k = 1, 2$ UNSAT, $k = 3$ SAT, 35 AND; the same window $33 \to 32$; nothing on 36. The time is 5.8\,s, 11.9\,s and 1.1\,s versus 54\,s, 16\,s and 5\,s in Python with CaDiCaL: the formula is built in C without intermediate Python lists, and the formulas themselves are small.
+\textbf{Solver in C.} The same thing on our own CDCL from \texttt{include/ee\_sat.h} (Section~\ref{th:cdcl}) gives the same results: patch $k = 1, 2$ UNSAT, $k = 3$ SAT, 35 AND; the same window $33 \to 32$; nothing on 36. The time is 5.8\,s, 11.9\,s and 1.1\,s versus 54\,s, 16\,s and 5\,s in Python with CaDiCaL: the formula is built in C without intermediate Python lists, and the formulas themselves are small.
 
 \textbf{Where the time goes.} On MUL4 (256 rows, 84 nodes) the stage took over 24 minutes. Measurement showed that building formulas takes zero time and everything goes into solving, and almost every window exhausts the budget at $k = |W| - 1$, that is, on the attempt to prove that the window does not shrink. The same window formula (2\,442 variables, 108 thousand clauses) was not solved by CaDiCaL in 30 thousand conflicts either (7.0\,s versus 7.8\,s for our solver); Glucose proved UNSAT in 75 thousand conflicts and 19\,s, MiniSat in 101 thousand and 49\,s. So our solver is on par with CaDiCaL here, and the formula itself is hard: proving that 8 nodes cannot be replaced by seven is almost a full exact synthesis.
 
@@ -172,7 +172,7 @@ $k$ & variables & clauses & answer & time & $k$ & variables & clauses & answer &
 \end{tabular}
 \end{center}
 
-\textbf{AIG.} A gate chooses a pair of distinct sources and two inversion bits; an output chooses a source and its own inversion bit (section~\ref{th:sat}).
+\textbf{AIG.} A gate chooses a pair of distinct sources and two inversion bits; an output chooses a source and its own inversion bit (Section~\ref{th:sat}).
 \begin{center}
 \begin{tabular}{rlrlrlr}
 \toprule
@@ -197,7 +197,7 @@ g_0 &= x_0 x_2 = p_0, & g_1 &= x_0 x_3, & g_2 &= x_1 x_2, & g_3 &= x_1 \bar g_0,
 g_4 &= g_1 g_2 = p_3, & g_5 &= \bar g_1 \bar g_2, & g_6 &= x_3 g_3 = p_2, & g_7 &= \bar g_4 \bar g_5 = p_1.
 \end{aligned}
 \]
-$p_1 = \neg(g_1 g_2) \wedge \neg(\bar g_1 \bar g_2) = g_1 \oplus g_2$: the XOR of two partial products costs 3 nodes, and one of them ($g_4 = p_3$) is at the same time the most significant bit of the product. This is the same shared-gate trick that evolution found in the NAND measure (section~\ref{rs:mul2}).
+$p_1 = \neg(g_1 g_2) \wedge \neg(\bar g_1 \bar g_2) = g_1 \oplus g_2$: the XOR of two partial products costs 3 nodes, and one of them ($g_4 = p_3$) is at the same time the most significant bit of the product. This is the same shared-gate trick that evolution found in the NAND measure (Section~\ref{rs:mul2}).
 
 \subsection{Analysed circuits}\label{rs:circuits}
 
@@ -281,7 +281,7 @@ For 2 bits $\neg s = 3 - s$, so $r$ rotates $x$ left by $3 - s$. Concatenating $
 
 \textbf{Structure.} The rewritten solutions are built from neither ADD4 nor NOT4; they use our own module that mining extracted on SUB1: M51$(x_0, x_1) = (x_0 \wedge \bar x_1,\ \overline{x_0 \oplus x_1})$, 3 nodes, that is, a half adder with an inverted second input and an inverted sum. SUB4 came out as a borrow chain of six blocks, bit by bit: two M51, then a full 4-input cell M58, and so twice. The cost is the same as for the adder, but the library FA and ADD4 were not recognised: the signature does not normalise inversions of inputs and outputs, so an FA with an inverted input is a different function for it. This is the second example after multiplexers where a key that accounts for inversions (like NPN classes) would make the library cleaner.
 
-\textbf{With the NPN key.} After polarity normalisation (section~\ref{th:signature}) the same flat solutions are rewritten by the \texttt{base.lib} library as follows: SUB2 (14 nodes) as FA, FA; SUB4 (28) as FA, FA, FA, FA. Both rewritten solutions were checked on all rows. The subtractor now reads the way it is built: a chain of full adders with inverted $b$ and borrows. ADD4 did not fit, because its $b$ is a bus, and a bus cannot be inverted through a reference; that requires a NOT4 node.
+\textbf{With the NPN key.} After polarity normalisation (Section~\ref{th:signature}) the same flat solutions are rewritten by the \texttt{base.lib} library as follows: SUB2 (14 nodes) as FA, FA; SUB4 (28) as FA, FA, FA, FA. Both rewritten solutions were checked on all rows. The subtractor now reads the way it is built: a chain of full adders with inverted $b$ and borrows. ADD4 did not fit, because its $b$ is a bus, and a bus cannot be inverted through a reference; that requires a NOT4 node.
 
 \subsection{Population count}\label{rs:pop}
 
@@ -306,7 +306,7 @@ POP8 from scratch, new rules & 37 & 37 & 32 runs, free cost, debt, new SAT; 40, 
 
 \textbf{What follows from this.} Our method is strong in local optimisation and module reuse and weak in choosing an architecture that cannot be reached through small steps. Two ways to fix this: randomly hide part of the complex modules from part of the runs, so that runs diverge in architecture, and give part of the runs known constructions as seeds, as Yosys gives them to ABC. Results from a seed are marked separately from results from scratch.
 
-\textbf{Dropout check.} The same POP8 from scratch, library without POP8 but with POP4 (that is, with the same trap), each run does not see a random half of the complex modules (section~\ref{th:dropout}). Rounds: 1st 43 (only 2 solutions in the module stage), 2nd 40, after SAT 39, then 39. The runs diverged in architecture: at the SAT stage there were 7--12 different circuits instead of one. Dropout took the search out of the ``POP4 $+$ POP4'' trap (43 $\to$ 39), but did not reach the compression tree (37).
+\textbf{Dropout check.} The same POP8 from scratch, library without POP8 but with POP4 (that is, with the same trap), each run does not see a random half of the complex modules (Section~\ref{th:dropout}). Rounds: 1st 43 (only 2 solutions in the module stage), 2nd 40, after SAT 39, then 39. The runs diverged in architecture: at the SAT stage there were 7--12 different circuits instead of one. Dropout took the search out of the ``POP4 $+$ POP4'' trap (43 $\to$ 39), but did not reach the compression tree (37).
 
 \subsection{Square and integer square root}\label{rs:sqr}
 
@@ -322,7 +322,7 @@ that is, $x \in \{0, 8, 24, 48, 80, 120, 168, 224\}$. These are the rows exactly
 
 ABC: best 36 AND (\texttt{\&deepsyn} on the behavioural description), other scenarios give 37--48.
 
-\textbf{Second run, new rules.} The same start from scratch, but with all the 12.2026 changes: 32 runs, free cost until solved, debt (section~\ref{th:debt}), kicks that account for dropout, and the new SAT stage with a patch through CEGAR (section~\ref{rs:local}).
+\textbf{Second run, new rules.} The same start from scratch, but with all the 12.2026 changes: 32 runs, free cost until solved, debt (Section~\ref{th:debt}), kicks that account for dropout, and the new SAT stage with a patch through CEGAR (Section~\ref{rs:local}).
 \begin{center}
 \begin{tabular}{@{}lrrr@{}}
 \toprule
@@ -337,11 +337,11 @@ round 4, gates and SAT & 32 / 32 & 37 & 52\\
 \bottomrule
 \end{tabular}
 \end{center}
-The 37 AND came from the patch: the circuit of run 5 had 2 wrong bits and 33 AND; the patch fixed both and the circuit grew to 37. The gate stage of round 1 opened 194 debts; 52 of them were repaid by a new best circuit, and 130 ended in a revert. The SAT stage time fell with each round as the window cache filled: 180, 180, 66 and 52 s. SAT compressed the incorrect circuits to 25--27 AND, but 8 wrong bits in $y_0$ remained in them, so they do not affect the result. The 37-AND circuit was added to \texttt{best.lib} as ISQRT8. At that point we were 1 gate behind ABC. Runs with fan-out brought ISQRT8 down to 36 and 34, and later to 33 AND, 3 fewer than ABC (section~\ref{rs:aig}); minimality was not checked.
+The 37 AND came from the patch: the circuit of run 5 had 2 wrong bits and 33 AND; the patch fixed both and the circuit grew to 37. The gate stage of round 1 opened 194 debts; 52 of them were repaid by a new best circuit, and 130 ended in a revert. The SAT stage time fell with each round as the window cache filled: 180, 180, 66 and 52 s. SAT compressed the incorrect circuits to 25--27 AND, but 8 wrong bits in $y_0$ remained in them, so they do not affect the result. The 37-AND circuit was added to \texttt{best.lib} as ISQRT8. At that point we were 1 gate behind ABC. Runs with fan-out brought ISQRT8 down to 36 and 34, and later to 33 AND, 3 fewer than ABC (Section~\ref{rs:aig}); minimality was not checked.
 
 \subsection{Check of the new rules}\label{rs:rules}
 
-In 12.2026 the following were added together: 32 runs instead of 16, free cost until solved (section~\ref{th:fitness}), debt (section~\ref{th:debt}), kicks that account for dropout, a library limit of 128 modules and the new SAT stage (patch by enumeration and through CEGAR, skipping windows by estimate, a cache key independent of input order and polarity). Three tasks where the search used to get stuck were run from scratch, 4 rounds, with the \texttt{best.lib} library without the target circuit itself.
+In 12.2026 the following were added together: 32 runs instead of 16, free cost until solved (Section~\ref{th:fitness}), debt (Section~\ref{th:debt}), kicks that account for dropout, a library limit of 128 modules and the new SAT stage (patch by enumeration and through CEGAR, skipping windows by estimate, a cache key independent of input order and polarity). Three tasks where the search used to get stuck were run from scratch, 4 rounds, with the \texttt{best.lib} library without the target circuit itself.
 \begin{center}
 \begin{tabular}{@{}lrrrl@{}}
 \toprule
@@ -355,15 +355,15 @@ DIV3 & 32 & \textbf{31} & 31 & 31, 31, 31, 31\\
 \end{center}
 For the first time from scratch, without a seed and without a ready circuit in the library, the search reached the level of ABC on POP8 and DIV3. DIV3 gave 31 already in the first round after the SAT stage. The SAT stage time fell as the cache filled: on DIV3 156, 103, 46 and 79 s.
 
-Limitation of the conclusion: the changes were made together, so it is unknown which of them produced the result. Only an ablation that disables them one at a time can answer this. The comparison with ABC remains informal (section~\ref{rs:open}).
+Limitation of the conclusion: the changes were made together, so it is unknown which of them produced the result. Only an ablation that disables them one at a time can answer this. The comparison with ABC remains informal (Section~\ref{rs:open}).
 
 \subsection{The first real chip: SN7485}\label{rs:7485}
 
 SN7485 is a Texas Instruments 4-bit comparator with cascade inputs. Inputs: $a[3{:}0]$, $b[3{:}0]$ and the cascade inputs $i_{>}, i_{<}, i_{=}$, 11 bits in total; outputs $g$ ($A > B$), $l$ ($A < B$), $e$ ($A = B$). The cascade inputs carry the comparison result of the lower bits: if $a \ne b$, these 4 bits decide the result; if $a = b$, then $i_{=} = 1$ gives $e = 1$, otherwise $g = \lnot i_{<}$, $l = \lnot i_{>}$. The last rule reproduces the datasheet table for non-standard combinations of cascade inputs (all zeros give $g = l = 1$). The table was checked against the behavioural description on all 2048 rows; it should be checked again against the TI datasheet separately.
 
-Run from scratch, new rules, 4 rounds, library \texttt{best.lib}: round 1 gave 25 AND, round 2 gave 24 in the module stage, then 24 held. The 24-AND circuit was saved as CMP4 in \texttt{best.lib} and as SN7485 in the new chip library \texttt{ti.lib}. Later the cascade version was removed from \texttt{best.lib}: nobody intended to cascade it, and comparators without cascade inputs (CMP2, CMP3, CMP4) were learned separately (section~\ref{rs:small}). SN7485 stayed in \texttt{ti.lib}.
+Run from scratch, new rules, 4 rounds, library \texttt{best.lib}: round 1 gave 25 AND, round 2 gave 24 in the module stage, then 24 held. The 24-AND circuit was saved as CMP4 in \texttt{best.lib} and as SN7485 in the new chip library \texttt{ti.lib}. Later the cascade version was removed from \texttt{best.lib}: nobody intended to cascade it, and comparators without cascade inputs (CMP2, CMP3, CMP4) were learned separately (Section~\ref{rs:small}). SN7485 stayed in \texttt{ti.lib}.
 
-ABC: the first run with default settings (\texttt{\&deepsyn} with one iteration of 30\,s) gave 25, and the 24 circuit looked better than ABC. With several iterations \texttt{\&deepsyn} finds 24 in a fraction of a second from the behavioural description (25 from the table). So on SN7485 we are equal to ABC. This case shows that the earlier comparisons with ABC were made with a weak setting, and they need to be repeated by the protocol from section~\ref{rs:open}: 48 seeds of 10 minutes each.
+ABC: the first run with default settings (\texttt{\&deepsyn} with one iteration of 30\,s) gave 25, and the 24 circuit looked better than ABC. With several iterations \texttt{\&deepsyn} finds 24 in a fraction of a second from the behavioural description (25 from the table). So on SN7485 we are equal to ABC. This case shows that the earlier comparisons with ABC were made with a weak setting, and they need to be repeated by the protocol from Section~\ref{rs:open}: 48 seeds of 10 minutes each.
 
 \subsection{Non-obvious findings}\label{rs:findings}
 
@@ -387,7 +387,7 @@ What these tricks have in common: minimal circuits share intermediate signals be
 \toprule
 module & inputs & found & textbook $5n-1$ & $4n+1$ & status\\
 \midrule
-CMP2 & 4 & 9 & 9 & 9 & proved minimum: $k = 8$ UNSAT in 5\,s\\
+CMP2 & 4 & 9 & 9 & 9 & proved minimum: $k \le 8$ UNSAT, $k = 8$ in 5\,s\\
 CMP3 & 6 & 13 & 14 & 13 & check of $k = 12$ still running\\
 CMP4 & 8 & 18 & 19 & 17 & best found\\
 \bottomrule
@@ -404,7 +404,7 @@ The textbook circuit computes equality for each bit position (XNOR, 3 AND) and p
   \]
   then $a > b = (a \ge b) \wedge \lnot(a = b)$, and $a < b = \lnot(a \ge b)$ for free. The first formula is correct because $l_1$ already implies $\lnot g_1$, so $G_1 \wedge (l_1 \vee l_0) = l_1 \vee (\lnot g_1 \wedge l_0)$, that is, ``the two low positions give $<$''.
 \end{enumerate}
-By hand we tried four other structures: a $\ge$ chain from the most significant position with a separate equality (19), a chain through majority $\mathrm{MAJ}(a_i, \lnot b_i, c)$ from the least significant position (21 and more), a cascade of two CMP2 (23), and the decomposition $a < b = G_3 (l_3 \vee l_2) \vee G_1 (l_1 \vee l_0)$ (18 again). We found nothing better: $g_0$ is needed only for equality and cannot be avoided, and the prefix $G_1$ is already used twice. Exact SAT over the eight bitwise signals as inputs: a reduction with 10 AND exists (SAT in 21\,s), one with 9 does not (UNSAT in 27\,min). So with a full bitwise layer 18 AND is the minimum, and a 17-AND circuit, if it exists, must do without separate $g_i$ and $l_i$ for each position.
+By hand we tried four other structures: a $\ge$ chain from the most significant position with a separate equality (19), a chain through majority $\mathrm{MAJ}(a_i, \lnot b_i, c)$ from the least significant position (21 and more), a cascade of two CMP2 (23), and the decomposition $a < b = G_3 (l_3 \vee l_2) \vee G_1 (l_1 \vee l_0)$ (18 again). We found nothing better: $g_0$ is needed only for equality and cannot be avoided, and the prefix $G_1$ is already used twice. Exact SAT over the eight bitwise signals as inputs: a reduction with 10 AND exists (SAT in 21\,s), one with 9 or fewer does not ($k = 9$ UNSAT in 27\,min, $k = 8$ in 4\,min, smaller $k$ in seconds). So with a full bitwise layer 18 AND is the minimum, and a 17-AND circuit, if it exists, must do without separate $g_i$ and $l_i$ for each position.
 
 The reduction costs 5, 7 and 10 AND for $n = 2, 3, 4$. The first two numbers fit $2n + 1$, the third is one more. This suggests that a 17-AND CMP4 exists, but it is only an extrapolation from two points.
 
@@ -424,13 +424,13 @@ decoder & $\approx 18$ & 9 thresholds ``$\ge k$ of 9'' from the counter bits\\
 \end{center}
 The ninth input is added in the decoder, outside the counter. So evolution found by itself the structure ``count the ones, then compare with a threshold'', which differs from a comparator network: the circuit has only 7 pairs of nodes $a \wedge b$, $\lnot a \wedge \lnot b$ on the same inputs, and all of them are inside the adders. The earlier hypothesis that we are one comparator behind the network was not confirmed: 52 and 50 are two different structures. The circuit passed \texttt{cec} in ABC.
 
-\textbf{Templates on ex20.} A run with the \texttt{templates.lib} library (section~\ref{th:tpl-first}) gave the same 52, and so did a run where the module stage runs in every round (\texttt{EE\_SKIP\_SOLVED\_FLAT = 0}). The template panel on the dashboard showed that in the module stage of the second round only trees are used (\texttt{R\_AND3} 15 times, \texttt{TREE\_XOR\_3} once), while layers, chains, enumerations and counters are absent in all 32 runs. The reason is that at this stage all runs start from correct circuits, and inserting a template requires changing several genes at once and breaks the circuit in one step. A template gets into a circuit only while the circuit is still incorrect (the module stage of the first round from scratch), or through rewriting, if the function of a subcircuit matches a module exactly. The move ``insert a template and repair it with a SAT patch'' is postponed.
+\textbf{Templates on ex20.} A run with the \texttt{templates.lib} library (Section~\ref{th:tpl-first}) gave the same 52, and so did a run where the module stage runs in every round (\texttt{EE\_SKIP\_SOLVED\_FLAT = 0}). The template panel on the dashboard showed that in the module stage of the second round only trees are used (\texttt{R\_AND3} 15 times, \texttt{TREE\_XOR\_3} once), while layers, chains, enumerations and counters are absent in all 32 runs. The reason is that at this stage all runs start from correct circuits, and inserting a template requires changing several genes at once and breaks the circuit in one step. A template gets into a circuit only while the circuit is still incorrect (the module stage of the first round from scratch), or through rewriting, if the function of a subcircuit matches a module exactly. The move ``insert a template and repair it with a SAT patch'' is postponed.
 
 \subsection{IWLS 2022 contest tasks}\label{rs:iwls}
 
 \textbf{Tasks.} The IWLS 2022 contest gave 100 functions specified by truth tables, with up to 16 inputs; the goal is to build an AIG with the smallest number of AND nodes. The numbers are grouped by kind: 00--01 random functions, 02--07 random or decomposable, 08--09 S-boxes, 10--15 majority functions, 16--27 sorters, 28--49 functions from espresso, 50--67 arithmetic, 68--99 LogicNets neurons. The participants' results for each task are taken from \texttt{external/iwls2022/submissions/nodes.txt}; the best of them is called the contest record below.
 
-\textbf{How we ran them.} Tasks go in a queue from the smallest record. The IWLS build is made by \texttt{make\_iwls.py}: it reads the table from the file given by the \texttt{EE\_TRUTH} variable and computes on the full table up to 10 inputs, and from 11 inputs on a sample of rows with counterexamples (section~\ref{th:cegis-table}). The full build has 4 rounds; tasks with a record of up to 40 nodes use a short 2-round build. Library \texttt{best.lib}, 32 runs on 16 threads. The best circuit of each task is exported to AIGER and checked in ABC with \texttt{read\_truth -xf}, then \texttt{cec -n}; all numbers below passed this check, and the files are in \texttt{results/iwls2022}.
+\textbf{How we ran them.} Tasks go in a queue from the smallest record. The IWLS build is made by \texttt{make\_iwls.py}: it reads the table from the file given by the \texttt{EE\_TRUTH} variable and computes on the full table up to 10 inputs, and from 11 inputs on a sample of rows with counterexamples (Section~\ref{th:cegis-table}). The full build has 4 rounds; tasks with a record of up to 40 nodes use a short 2-round build. Library \texttt{best.lib}, 32 runs on 16 threads. The best circuit of each task is exported to AIGER and checked in ABC with \texttt{read\_truth -xf}, then \texttt{cec -n}; all numbers below passed this check, and the files are in \texttt{results/iwls2022}.
 \begin{center}\small
 \begin{tabular}{@{}lccrr@{\hspace{2.5em}}lccrr@{}}
 \toprule
@@ -477,13 +477,13 @@ UCAS & 2014 & 5 & 0\\
 \bottomrule
 \end{tabular}
 \end{center}
-The comparison covers only the tasks we have already gone through, and tasks with up to 10 inputs dominate among them. Tasks with 13--16 inputs (most of the arithmetic and LogicNets neurons) have not been run yet, and the three unsolved tasks are not included in the sum.
+The comparison covers only the tasks we have already gone through, and tasks with up to 10 inputs dominate among them. Most tasks with 13--16 inputs (arithmetic and the large LogicNets neurons) have not been run yet, and the three unsolved tasks are not included in the sum.
 
 \textbf{What we see.}
 \begin{itemize}
-  \item Eight tasks are smaller than the record: ex21 (60 versus 70), ex20 (52 versus 56), ex53 (36 versus 40), ex60 (64 versus 67), ex29 (37 versus 39), ex51 (27 versus 29), ex97 (67 versus 69), ex44 (57 versus 58). The largest gain is on the sorters ex20 and ex21: evolution found the structure ``ones counter and threshold outputs'' instead of a comparator network (section~\ref{rs:small}).
-  \item Five tasks are worse: ex05 (42 versus 39, a random function), ex12 (32 versus 30, a majority function), ex18 (33 versus 32), ex34 (47 versus 46), ex92 (30 versus 29). ex12 probably needs a counter-with-comparison structure that small steps do not lead to; this is the same architecture choice case as on POP8 (section~\ref{rs:pop}). ex92 gave 33 in the short build and 30 in the full one.
-  \item A seed from decomposition for all runs reduced diversity to a single valley: ex28 gave 57 with a record of 39, ex19 44 against 38, ex05 with a Shannon seed got stuck at 60. When only half of the runs get the seed and the other half start from scratch (\texttt{EE\_DECOMPOSE\_HALF}), ex28 gave 39, ex19 38, ex33 77, ex05 42. After this the output chain and Shannon decomposition were disabled by default (section~\ref{th:shannon}).
+  \item Eight tasks are smaller than the record: ex21 (60 versus 70), ex20 (52 versus 56), ex53 (36 versus 40), ex60 (64 versus 67), ex29 (37 versus 39), ex51 (27 versus 29), ex97 (67 versus 69), ex44 (57 versus 58). The largest gain is on the sorters ex21 and ex20. We analysed the ex20 circuit: evolution found the structure ``ones counter and threshold outputs'' instead of a comparator network (Section~\ref{rs:small}); ex21 has not been analysed yet.
+  \item Five tasks are worse: ex05 (42 versus 39, a random function), ex12 (32 versus 30, a majority function), ex18 (33 versus 32), ex34 (47 versus 46), ex92 (30 versus 29). ex12 probably needs a counter-with-comparison structure that small steps do not lead to; this is the same architecture choice case as on POP8 (Section~\ref{rs:pop}). ex92 gave 33 in the short build and 30 in the full one.
+  \item A seed from decomposition for all runs reduced diversity to a single valley: ex28 gave 57 with a record of 39, ex19 44 against 38, ex05 with a Shannon seed got stuck at 60. When only half of the runs get the seed and the other half start from scratch (\texttt{EE\_DECOMPOSE\_HALF}), ex28 gave 39, ex19 38, ex33 77, ex05 42. After this the output chain and Shannon decomposition were disabled by default (Section~\ref{th:shannon}).
   \item ex93, ex94 and ex95 (11 and 12 inputs, LogicNets neurons) were not solved. They ran on a sample of 384--768 rows, and the best candidates got stuck 1--6 wrong bits away from a correct circuit. ex97 from the same class and with 12 inputs was solved in the third round after a few counterexamples. A table of 2048 or 4096 rows is small enough to compute on the full table, so the sampling threshold should be raised.
   \item On ex56 (12 inputs) sampling in the decomposition group cut decomposition from over 20~min to 196~s.
   \item The code is open on GitHub (\texttt{eesuck1/prowler-aig}) together with the verified AIGER files.
@@ -522,8 +522,8 @@ POP4 & 13 & 13 & best found; $k \le 10$ UNSAT, so at least 11\\
 POP8 & 37 & 37 & from scratch under the new rules (earlier from scratch 43)\\
 SQR4 & 15 & 15 & best found; $k \le 10$ UNSAT, so at least 11\\
 ISQRT8 & 33 & 36 & best found; first 37, with fan-out 34, later 33\\
-CMP2 & 9 & --- & proved minimum ($k = 8$ UNSAT)\\
-CMP3 & 13 & --- & best found; SAT for $k = 12$ did not finish\\
+CMP2 & 9 & --- & proved minimum ($k \le 8$ UNSAT)\\
+CMP3 & 13 & --- & best found; check of $k = 12$ still running\\
 CMP4 & 18 & --- & best found; minimum with a full bitwise layer. The cascade SN7485 of 24 was removed from \texttt{best.lib}\\
 \bottomrule
 \end{tabular}
@@ -532,7 +532,7 @@ The words ``proved minimum'' appear in the table only where SAT gave UNSAT for $
 
 \textbf{Library size limit.} Until recently the library held at most 64 modules. When it filled up, mining stopped adding modules, and task solutions stopped being saved. The limit was raised to 128, and then to 256 (\texttt{EE\_MAX\_MODULES}; the function index in the genome has type \texttt{u8}, so more will not fit without changing the format). So the conclusion that mining rarely lowers the cost was measured partly on a full library and needs to be checked again.
 The base \texttt{base.lib} contains the first seven modules.
-\texttt{core.lib} contains XOR, HA, FA. Libraries with the NAND primitive (old format) are read and converted to AND with edge inversion (section~\ref{th:store}).
+\texttt{core.lib} contains XOR, HA, FA. Libraries with the NAND primitive (old format) are read and converted to AND with edge inversion (Section~\ref{th:store}).
 
 \textbf{What mining learns by itself.} On adders, mining from scratch extracts FA and ADD2: FA repeats in every bit, so the gain inside a solution is large ($(64 - 16) \cdot 8 - 9 = 375$ in NAND). On the 4×4 multiplier from the textbook start, a multiplier cell with 6 inputs and 3 outputs appears (20 NAND, level 2). On minimal circuits (MUL2, DIV2, DIV3) the natural parts have several outputs and pass internal signals to neighbours, so ``human'' AND, OR, XOR gates almost never appear in the rewritten solutions. All observations about mining in this section were made with a library limit of 64 modules (see above).
 
@@ -541,10 +541,10 @@ The base \texttt{base.lib} contains the first seven modules.
 \begin{enumerate}
   \item \textbf{AIG on 3--4 bits.} MUL3 31, DIV3 29 and ISQRT8 33 are smaller than our ABC run (37, 31, 36), and so is MUL4 from scratch (73 versus 83). For MUL4 smaller circuits are known in the literature (69 in Miyasaka et al., MLCAD 2025), so 73 is not a record. Whether MUL3 can go below 31 is unknown: there is no lower bound, and exact synthesis of 31 nodes is far beyond the SAT limit.
   \item \textbf{MUL3, DIV3, ISQRT8 and MUL4 below our ABC.} For MUL3, DIV3 and ISQRT8 we found no published records in the AIG measure, so we cannot check these numbers against the literature. MUL4 of 73 passed \texttt{cec} in ABC against the truth table. Before calling the rest a result, we need to: check the circuits independently (\texttt{cec} in ABC against the behavioural description), and run \texttt{\&deepsyn} with the same time budget our search had, from several starts, including our circuits.
-  \item \textbf{IWLS 2022.} 38 tasks with the smallest records have been run: 35 solved, eight smaller than the record, 22 equal, five worse (section~\ref{rs:iwls}). Remaining: the sampling threshold for 11--12 inputs and a rerun of ex93, ex94, ex95; ex05, ex12, ex18, ex34, ex92; a rerun of ex38 and ex47 after the crash fix; the remaining tasks with larger records, including those with 13--16 inputs.
-  \item \textbf{MUL4 from scratch} is now solved in AIG: 73 AND (section~\ref{rs:mul4aig}). Decomposition by itself did not solve the group $p_3$--$p_7$, and the solution came from the module stage. It is open whether the search will reach the smaller circuits known in the literature. A whole MUL$_n$ appears in a solution once, so mining does not take it as a module. For comparison, CGP with dozens of islands and no library solves the 4-bit multiplier from scratch regularly, and the 5-bit one in a single run (Hrbáček, Sekanina, 2014).
-  \item \textbf{ISQRT8} was solved for the first time at 37 AND, now 33 (section~\ref{rs:sqr}). It remains unknown which of the new changes gave the first solution: this needs a comparison with free cost, debt and the new patch disabled one at a time.
-  \item \textbf{Mining} needs to be remeasured with a limit of 256 modules (section~\ref{rs:library}).
+  \item \textbf{IWLS 2022.} 38 tasks from the start of the queue have been run (records up to 77; ex38 and ex47 crashed, ex13 and ex14 not run yet): 35 solved, eight smaller than the record, 22 equal, five worse (Section~\ref{rs:iwls}). Remaining: the sampling threshold for 11--12 inputs and a rerun of ex93, ex94, ex95; ex05, ex12, ex18, ex34, ex92; a rerun of ex38 and ex47 after the crash fix; the remaining tasks with larger records, including those with 13--16 inputs.
+  \item \textbf{MUL4 from scratch} is now solved in AIG: 73 AND (Section~\ref{rs:mul4aig}). Decomposition by itself did not solve the group $p_3$--$p_7$, and the solution came from the module stage. It is open whether the search will reach the smaller circuits known in the literature. A whole MUL$_n$ appears in a solution once, so mining does not take it as a module. For comparison, CGP with dozens of islands and no library solves the 4-bit multiplier from scratch regularly, and the 5-bit one in a single run (Hrbáček, Sekanina, 2014).
+  \item \textbf{ISQRT8} was solved for the first time at 37 AND, now 33 (Section~\ref{rs:sqr}). It remains unknown which of the new changes gave the first solution: this needs a comparison with free cost, debt and the new patch disabled one at a time.
+  \item \textbf{Mining} needs to be remeasured with a limit of 256 modules (Section~\ref{rs:library}).
   \item \textbf{Whether 36 is the minimum for ADD4} in NAND and 28 in AIG is unknown: this is far beyond the SAT limit.
   \item \textbf{Depth} is not part of the fitness, so the critical path stays as in the textbook or worse.
 \end{enumerate}
