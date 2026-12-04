@@ -56,7 +56,7 @@ best of all runs.
 | 3x3 multiplier | 31 | 37 | textbook array: 39 |
 | 3-bit divider (quotient and remainder) | 29 | 31 | |
 | integer square root of 8 bits | 33 | 36 | |
-| 4x4 multiplier | 74 | 83 | from scratch, no seed circuit; textbook array: 84 |
+| 4x4 multiplier | 74 | 83 | textbook array: 84 |
 
 The 4x4 multiplier is in [`results/arithmetic`](results/arithmetic) with its
 truth table and passes `cec` in ABC. Smaller 4x4 multipliers are reported in
