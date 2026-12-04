@@ -1,0 +1,321 @@
+INFO: Initializing raylib 5.5
+INFO: Platform backend: DESKTOP (GLFW)
+INFO: Supported raylib modules:
+INFO:     > rcore:..... loaded (mandatory)
+INFO:     > rlgl:...... loaded (mandatory)
+INFO:     > rshapes:... loaded (optional)
+INFO:     > rtextures:. loaded (optional)
+INFO:     > rtext:..... loaded (optional)
+INFO:     > rmodels:... loaded (optional)
+INFO:     > raudio:.... loaded (optional)
+INFO: DISPLAY: Trying to enable MSAA x4
+INFO: DISPLAY: Device initialized successfully
+INFO:     > Display size: 2880 x 1800
+INFO:     > Screen size:  1600 x 920
+INFO:     > Render size:  1600 x 920
+INFO:     > Viewport offsets: 0, 0
+INFO: GLAD: OpenGL extensions loaded successfully
+INFO: GL: Supported extensions count: 244
+INFO: GL: OpenGL device information:
+INFO:     > Vendor:   Intel
+INFO:     > Renderer: Intel(R) Arc(TM) 140V GPU (16GB)
+INFO:     > Version:  3.3.0 - Build 32.0.101.9175
+INFO:     > GLSL:     3.30 - Build 32.0.101.9175
+INFO: GL: VAO extension detected, VAO functions loaded successfully
+INFO: GL: NPOT textures extension detected, full NPOT textures supported
+INFO: GL: DXT compressed textures supported
+INFO: GL: ETC2/EAC compressed textures supported
+INFO: PLATFORM: DESKTOP (GLFW - Win32): Initialized successfully
+INFO: TEXTURE: [ID 1] Texture loaded successfully (1x1 | R8G8B8A8 | 1 mipmaps)
+INFO: TEXTURE: [ID 1] Default texture loaded successfully
+INFO: SHADER: [ID 1] Vertex shader compiled successfully
+INFO: SHADER: [ID 2] Fragment shader compiled successfully
+INFO: SHADER: [ID 3] Program shader loaded successfully
+INFO: SHADER: [ID 3] Default shader loaded successfully
+INFO: RLGL: Render batch vertex buffers loaded successfully in RAM (CPU)
+INFO: RLGL: Render batch vertex buffers loaded successfully in VRAM (GPU)
+INFO: RLGL: Default OpenGL state initialized successfully
+INFO: TEXTURE: [ID 2] Texture loaded successfully (128x128 | GRAY_ALPHA | 1 mipmaps)
+INFO: FONT: Default font loaded successfully (224 glyphs)
+INFO: SYSTEM: Working Directory: C:\Users\VolodymyrIsak\Documents\prowler-aig
+INFO: TIMER: Target time per frame: 50.000 milliseconds
+INFO: FILEIO: [C:/Windows/Fonts/consola.ttf] File loaded successfully
+WARNING: FONT: Character [0x0000007c] size is bigger than expected font size
+INFO: TEXTURE: [ID 3] Texture loaded successfully (512x256 | GRAY_ALPHA | 1 mipmaps)
+INFO: FONT: Data loaded successfully (32 pixel size | 95 glyphs)
+task ex05, salt 0
+NPN table ready   (0.01 s)
+ex05: decomposition analysis, 10 inputs, 1 outputs
+  output  0: |S| = 10 {0 1 2 3 4 5 6 7 8 9}
+  group  0:  1 outputs, |S| = 10, evolution, budget 2000000, outputs 0
+  largest group table 2^10 = 1024 rows of 2^10 = 1024, reduction 1x
+  1 groups, 0 outputs solved without evolution: decomposition not useful
+=== ex05, round 1
+library: AND[2>1 L0 1N] XOR[2>1 L1 3N] HA[2>2 L1 3N] FA[3>2 L1 7N] ADD2[5>3 L2 14N] ADD4[9>5 L3 28N] MUL2[4>4 L1 8N] DIV2[4>4 L1 11N] MUX2[3>1 L1 3N] MUX4[6>1 L1 9N] SHL4[6>4 L1 17N] SHR4[6>4 L1 17N] ROL4[6>4 L1 24N] ROR4[6>4 L1 24N] SUB1[3>2 L1 7N] SUB2[5>3 L1 14N] SUB3[7>4 L1 21N] SUB4[9>5 L1 28N] ADD3[7>4 L1 21N] POP8[8>4 L1 37N] POP2[2>2 L1 3N] POP4[4>3 L1 13N] SQR4[4>8 L1 15N] CMP4[11>3 L1 24N] MUL3[6>6 L1 31N] ISQRT8[8>4 L1 33N] DIV3[6>6 L1 29N] R_AND2[2>1 L1 1N] R_OR2[2>1 L1 1N] R_AND3[3>1 L1 2N] R_OR3[3>1 L1 2N] R_AND4[4>1 L1 3N] R_OR4[4>1 L1 3N] AND2[4>2 L1 2N] OR2[4>2 L1 2N] AND4[8>4 L1 4N] OR4[8>4 L1 4N] AND8[16>8 L1 8N] OR8[16>8 L1 8N] MASK2[3>2 L1 2N] MASK4[5>4 L1 4N] CAT1[2>2 L1 0N] CAT2[4>4 L1 0N] CAT4[8>8 L1 0N] CAT1_3[4>4 L1 0N] CAT3_1[4>4 L1 0N] SHL1_4[4>4 L1 0N] SHR1_4[4>4 L1 0N] SHL2_4[4>4 L1 0N] SHR2_4[4>4 L1 0N] REV4[4>4 L1 0N] SWAP4[4>4 L1 0N] SHL1_8[8>8 L1 0N] SHR1_8[8>8 L1 0N] SHL2_8[8>8 L1 0N] SHR2_8[8>8 L1 0N] SHL4_8[8>8 L1 0N] SHR4_8[8>8 L1 0N] REV8[8>8 L1 0N] SWAP8[8>8 L1 0N] BC2[1>2 L1 0N] NOT2[2>2 L1 0N] BC4[1>4 L1 0N] NOT4[4>4 L1 0N] BC8[1>8 L1 0N] NOT8[8>8 L1 0N] MUXB2[5>2 L1 6N] MUXB4[9>4 L1 12N] MUX4B2[10>2 L1 18N] MUX4B3[14>3 L1 25N]
+module stage: debts 93, runs that used credit 18, repaid after credit 12, returned at term 23, settled by rotation 0, deepest 12
+module stage: migrations 0
+module stage: solved 0 / 32
+module stage: 157.63 s
+gate stage: debts 284, runs that used credit 29, repaid after credit 45, returned at term 165, settled by rotation 0, deepest 12
+gate stage: directed mutations 58766368, accepted 3751051, more correct bits 12912
+gate stage: migrations 0
+gate stage:   solved 4 / 32, best 49 AND   (45.83 s)
+sat stage:    31 distinct circuits
+local SAT run 31: rewrite4 88 -> 85 AND
+local SAT run 10: rewrite4 63 -> 61 AND
+local SAT run 30: rewrite4 51 -> 48 AND
+local SAT run 21: rewrite4 58 -> 56 AND
+local SAT run 15: rewrite4 39 -> 38 AND
+local SAT run 1: rewrite4 44 -> 42 AND
+sat stage:    rewrite4 on 31 circuits   (0.02 s)
+sat stage:    phase A, windows on correct circuits, 4 circuits, one circuit per thread, 72 s
+local SAT run 7: windows: 0 solved by SAT, 254 answered from cache, 122 skipped by bound
+local SAT run 28: window of 8 nodes, 5 leaves, 3 roots, 24 patterns -> 7 gates: 55 -> 54
+local SAT run 12: windows: 130 solved by SAT, 143 answered from cache, 146 skipped by bound
+local SAT run 28: windows: 166 solved by SAT, 183 answered from cache, 142 skipped by bound
+local SAT run 6: windows: 133 solved by SAT, 123 answered from cache, 78 skipped by bound, time limit reached
+local SAT run 28: 0 -> 0 wrong bits, 55 -> 54 AND
+sat stage:    phase A, windows on correct circuits done, 1 circuits improved   (31.86 s)
+sat stage:    phase B, patch on wrong circuits, 27 circuits, one circuit per thread, 88 s
+local SAT run 29: patch output 0: k = 2 by enumeration over 75 signals
+local SAT run 2: patch output 0: k = 3 UNSAT, budget 20000, 62 of 1024 rows, 48 signals, 416 conflicts, 0.0 s
+local SAT run 27: patch output 0: k = 3 UNSAT, budget 20000, 72 of 1024 rows, 48 signals, 1364 conflicts, 0.0 s
+local SAT run 10: patch output 0: k = 3 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 1649 conflicts, 0.0 s
+local SAT run 14: patch output 0: k = 3 UNSAT, budget 20000, 48 of 1024 rows, 48 signals, 2073 conflicts, 0.0 s
+local SAT run 18: patch output 0: k = 3 UNSAT, budget 20000, 50 of 1024 rows, 48 signals, 1169 conflicts, 0.0 s
+local SAT run 29: window of 8 nodes, 6 leaves, 1 roots, 14 patterns -> 6 gates: 67 -> 65
+local SAT run 25: patch output 0: k = 3 UNSAT, budget 20000, 55 of 1024 rows, 48 signals, 1702 conflicts, 0.1 s
+local SAT run 23: patch output 0: k = 3 UNSAT, budget 20000, 72 of 1024 rows, 47 signals, 2336 conflicts, 0.1 s
+local SAT run 9: patch output 0: k = 3 UNSAT, budget 20000, 60 of 1024 rows, 48 signals, 2009 conflicts, 0.1 s
+local SAT run 30: patch output 0: k = 3 UNSAT, budget 20000, 61 of 1024 rows, 48 signals, 2024 conflicts, 0.1 s
+local SAT run 21: patch output 0: k = 3 UNSAT, budget 20000, 81 of 1024 rows, 48 signals, 2213 conflicts, 0.1 s
+local SAT run 22: patch output 0: k = 3 UNSAT, budget 20000, 69 of 1024 rows, 48 signals, 2092 conflicts, 0.1 s
+local SAT run 29: window of 7 nodes, 5 leaves, 2 roots, 9 patterns -> 6 gates: 65 -> 64
+local SAT run 24: patch output 0: k = 3 UNSAT, budget 20000, 83 of 1024 rows, 48 signals, 1994 conflicts, 0.1 s
+local SAT run 20: patch output 0: k = 3 UNSAT, budget 20000, 84 of 1024 rows, 48 signals, 2930 conflicts, 0.1 s
+local SAT run 19: patch output 0: k = 3 UNSAT, budget 20000, 72 of 1024 rows, 48 signals, 2575 conflicts, 0.1 s
+local SAT run 31: patch output 0: k = 3 UNSAT, budget 20000, 58 of 1024 rows, 48 signals, 3997 conflicts, 0.1 s
+local SAT run 2: patch output 0: k = 4 UNSAT, budget 20000, 62 of 1024 rows, 48 signals, 2089 conflicts, 0.1 s
+local SAT run 27: patch output 0: k = 4 UNSAT, budget 20000, 72 of 1024 rows, 48 signals, 2584 conflicts, 0.1 s
+local SAT run 29: window of 3 nodes, 3 leaves, 2 roots, 6 patterns -> 2 gates: 64 -> 63
+local SAT run 18: patch output 0: k = 4 UNSAT, budget 20000, 58 of 1024 rows, 48 signals, 3486 conflicts, 0.1 s
+local SAT run 29: windows: 0 solved by SAT, 323 answered from cache, 259 skipped by bound
+local SAT run 14: patch output 0: k = 4 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 7141 conflicts, 0.3 s
+local SAT run 24: patch output 0: k = 4 UNSAT, budget 20000, 83 of 1024 rows, 48 signals, 3950 conflicts, 0.2 s
+local SAT run 16: patch output 0: k = 3 UNSAT, budget 20000, 74 of 1024 rows, 48 signals, 3682 conflicts, 0.1 s
+local SAT run 23: patch output 0: k = 4 UNSAT, budget 20000, 72 of 1024 rows, 47 signals, 6578 conflicts, 0.3 s
+local SAT run 10: patch output 0: k = 4 UNSAT, budget 20000, 72 of 1024 rows, 48 signals, 7437 conflicts, 0.3 s
+local SAT run 19: patch output 0: k = 4 SAT, budget 20000, 96 of 1024 rows, 48 signals, 4248 conflicts, 0.2 s
+local SAT run 9: patch output 0: k = 4 UNSAT, budget 20000, 60 of 1024 rows, 48 signals, 8188 conflicts, 0.3 s
+local SAT run 30: patch output 0: k = 4 UNSAT, budget 20000, 61 of 1024 rows, 48 signals, 8156 conflicts, 0.3 s
+local SAT run 20: patch output 0: k = 4 UNSAT, budget 20000, 84 of 1024 rows, 48 signals, 8261 conflicts, 0.4 s
+local SAT run 25: patch output 0: k = 4 UNSAT, budget 20000, 55 of 1024 rows, 48 signals, 12368 conflicts, 0.5 s
+local SAT run 16: patch output 0: k = 4 UNSAT, budget 20000, 74 of 1024 rows, 48 signals, 5479 conflicts, 0.3 s
+local SAT run 19: windows: 0 solved by SAT, 186 answered from cache, 150 skipped by bound
+local SAT run 0: patch output 0: k = 3 UNSAT, budget 20000, 78 of 1024 rows, 48 signals, 3140 conflicts, 0.1 s
+local SAT run 22: patch output 0: k = 4 UNSAT, budget 20000, 77 of 1024 rows, 48 signals, 13765 conflicts, 0.8 s
+local SAT run 27: patch output 0: k = 10 unknown, budget 20000, 72 of 1024 rows, 48 signals, 20000 conflicts, 1.1 s
+local SAT run 18: patch output 0: k = 10 unknown, budget 20000, 66 of 1024 rows, 48 signals, 20000 conflicts, 1.1 s
+local SAT run 21: patch output 0: k = 4 unknown, budget 20000, 89 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 31: patch output 0: k = 4 unknown, budget 20000, 74 of 1024 rows, 48 signals, 20000 conflicts, 1.2 s
+local SAT run 2: patch output 0: k = 10 unknown, budget 20000, 70 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 3: patch output 0: k = 3 UNSAT, budget 20000, 78 of 1024 rows, 48 signals, 2972 conflicts, 0.2 s
+local SAT run 14: patch output 0: k = 10 unknown, budget 20000, 64 of 1024 rows, 48 signals, 20000 conflicts, 1.2 s
+local SAT run 4: patch output 0: k = 3 UNSAT, budget 20000, 88 of 1024 rows, 48 signals, 2724 conflicts, 0.1 s
+local SAT run 17: patch output 0: k = 3 UNSAT, budget 20000, 77 of 1024 rows, 48 signals, 1222 conflicts, 0.0 s
+local SAT run 23: patch output 0: k = 10 unknown, budget 20000, 72 of 1024 rows, 47 signals, 20000 conflicts, 1.2 s
+local SAT run 8: patch output 0: k = 3 UNSAT, budget 20000, 86 of 1024 rows, 48 signals, 4664 conflicts, 0.3 s
+local SAT run 9: patch output 0: k = 10 unknown, budget 20000, 68 of 1024 rows, 48 signals, 20000 conflicts, 1.2 s
+local SAT run 25: patch output 0: k = 10 unknown, budget 20000, 63 of 1024 rows, 48 signals, 20000 conflicts, 1.1 s
+local SAT run 30: patch output 0: k = 10 unknown, budget 20000, 61 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 15: patch output 0: k = 3 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 2043 conflicts, 0.1 s
+local SAT run 10: patch output 0: k = 10 unknown, budget 20000, 72 of 1024 rows, 48 signals, 20000 conflicts, 1.4 s
+local SAT run 5: patch output 0: k = 3 UNSAT, budget 20000, 79 of 1024 rows, 46 signals, 2474 conflicts, 0.1 s
+local SAT run 24: patch output 0: k = 10 unknown, budget 20000, 83 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 17: patch output 0: k = 4 UNSAT, budget 20000, 77 of 1024 rows, 48 signals, 4038 conflicts, 0.3 s
+local SAT run 11: patch output 0: k = 3 UNSAT, budget 20000, 80 of 1024 rows, 46 signals, 2033 conflicts, 0.1 s
+local SAT run 1: patch output 0: k = 3 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 1430 conflicts, 0.1 s
+local SAT run 13: patch output 0: k = 3 UNSAT, budget 20000, 78 of 1024 rows, 48 signals, 3418 conflicts, 0.2 s
+local SAT run 20: patch output 0: k = 10 unknown, budget 20000, 92 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 16: patch output 0: k = 10 unknown, budget 20000, 74 of 1024 rows, 48 signals, 20000 conflicts, 1.7 s
+local SAT run 0: patch output 0: k = 4 UNSAT, budget 20000, 86 of 1024 rows, 48 signals, 18354 conflicts, 1.6 s
+local SAT run 15: patch output 0: k = 4 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 8625 conflicts, 0.6 s
+local SAT run 3: patch output 0: k = 4 UNSAT, budget 20000, 78 of 1024 rows, 48 signals, 14111 conflicts, 1.1 s
+local SAT run 22: patch output 0: k = 10 unknown, budget 20000, 93 of 1024 rows, 48 signals, 20000 conflicts, 1.8 s
+local SAT run 1: patch output 0: k = 4 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 11134 conflicts, 0.8 s
+local SAT run 4: patch output 0: k = 4 UNSAT, budget 20000, 88 of 1024 rows, 48 signals, 18359 conflicts, 1.5 s
+local SAT run 11: patch output 0: k = 4 UNSAT, budget 20000, 88 of 1024 rows, 46 signals, 14256 conflicts, 1.2 s
+local SAT run 21: patch output 0: k = 10 unknown, budget 20000, 89 of 1024 rows, 48 signals, 20000 conflicts, 1.8 s
+local SAT run 31: patch output 0: k = 10 unknown, budget 20000, 98 of 1024 rows, 48 signals, 20000 conflicts, 1.9 s
+local SAT run 8: patch output 0: k = 4 unknown, budget 20000, 86 of 1024 rows, 48 signals, 20000 conflicts, 1.7 s
+local SAT run 5: patch output 0: k = 4 unknown, budget 20000, 79 of 1024 rows, 46 signals, 20000 conflicts, 1.5 s
+local SAT run 17: patch output 0: k = 10 unknown, budget 20000, 77 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 13: patch output 0: k = 4 unknown, budget 20000, 78 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 15: patch output 0: k = 10 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 0: patch output 0: k = 10 unknown, budget 20000, 86 of 1024 rows, 48 signals, 20000 conflicts, 1.6 s
+local SAT run 3: patch output 0: k = 10 unknown, budget 20000, 78 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 1: patch output 0: k = 10 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.4 s
+local SAT run 4: patch output 0: k = 10 unknown, budget 20000, 96 of 1024 rows, 48 signals, 20000 conflicts, 1.4 s
+local SAT run 11: patch output 0: k = 10 unknown, budget 20000, 96 of 1024 rows, 46 signals, 20000 conflicts, 1.4 s
+local SAT run 31: patch output 0: k = 4 UNSAT, budget 200000, 74 of 1024 rows, 48 signals, 21741 conflicts, 1.2 s
+local SAT run 5: patch output 0: k = 10 unknown, budget 20000, 79 of 1024 rows, 46 signals, 20000 conflicts, 1.2 s
+local SAT run 8: patch output 0: k = 10 unknown, budget 20000, 86 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 13: patch output 0: k = 10 unknown, budget 20000, 86 of 1024 rows, 48 signals, 20000 conflicts, 1.2 s
+local SAT run 21: patch output 0: k = 4 UNSAT, budget 200000, 89 of 1024 rows, 48 signals, 29239 conflicts, 1.7 s
+local SAT run 5: patch output 0: k = 4 UNSAT, budget 200000, 79 of 1024 rows, 46 signals, 22177 conflicts, 0.8 s
+local SAT run 13: patch output 0: k = 4 UNSAT, budget 200000, 78 of 1024 rows, 48 signals, 24017 conflicts, 0.8 s
+local SAT run 8: patch output 0: k = 4 UNSAT, budget 200000, 86 of 1024 rows, 48 signals, 26073 conflicts, 1.0 s
+local SAT run 29: 2 -> 0 wrong bits, 65 -> 63 AND
+local SAT run 19: 8 -> 0 wrong bits, 54 -> 58 AND
+sat stage:    phase B, patch on wrong circuits done, 2 circuits improved   (5.74 s)
+local SAT run 29: after windows, resub and rewrite4 63 -> 61 AND
+sat stage:    solved 6 / 32, best 49 AND   (37.66 s)
+mined 512 distinct functions
+added M70_4x2_5179      4>2  bits  level 1  cost   3  seen  27 in  6 solutions  size  3  gain 39
+added M71_4x2_99BB      4>2  bits  level 1  cost   3  seen  21 in  6 solutions  size  3  gain 27
+added M72_3x1_160D      3>1  bits  level 1  cost   4  seen  15 in  6 solutions  size  4  gain 23
+kept 26 broken runs as seeds for the next round
+rewrote solutions: 230 replacements
+ROUND ex05 1 best 49 correct_end 6 module_s 157.63 gate_s 45.83 sat_s 37.66 migrations 0
+library: AND[2>1 L0 1N] XOR[2>1 L1 3N] HA[2>2 L1 3N] FA[3>2 L1 7N] ADD2[5>3 L2 14N] ADD4[9>5 L3 28N] MUL2[4>4 L1 8N] DIV2[4>4 L1 11N] MUX2[3>1 L1 3N] MUX4[6>1 L1 9N] SHL4[6>4 L1 17N] SHR4[6>4 L1 17N] ROL4[6>4 L1 24N] ROR4[6>4 L1 24N] SUB1[3>2 L1 7N] SUB2[5>3 L1 14N] SUB3[7>4 L1 21N] SUB4[9>5 L1 28N] ADD3[7>4 L1 21N] POP8[8>4 L1 37N] POP2[2>2 L1 3N] POP4[4>3 L1 13N] SQR4[4>8 L1 15N] CMP4[11>3 L1 24N] MUL3[6>6 L1 31N] ISQRT8[8>4 L1 33N] DIV3[6>6 L1 29N] R_AND2[2>1 L1 1N] R_OR2[2>1 L1 1N] R_AND3[3>1 L1 2N] R_OR3[3>1 L1 2N] R_AND4[4>1 L1 3N] R_OR4[4>1 L1 3N] AND2[4>2 L1 2N] OR2[4>2 L1 2N] AND4[8>4 L1 4N] OR4[8>4 L1 4N] AND8[16>8 L1 8N] OR8[16>8 L1 8N] MASK2[3>2 L1 2N] MASK4[5>4 L1 4N] CAT1[2>2 L1 0N] CAT2[4>4 L1 0N] CAT4[8>8 L1 0N] CAT1_3[4>4 L1 0N] CAT3_1[4>4 L1 0N] SHL1_4[4>4 L1 0N] SHR1_4[4>4 L1 0N] SHL2_4[4>4 L1 0N] SHR2_4[4>4 L1 0N] REV4[4>4 L1 0N] SWAP4[4>4 L1 0N] SHL1_8[8>8 L1 0N] SHR1_8[8>8 L1 0N] SHL2_8[8>8 L1 0N] SHR2_8[8>8 L1 0N] SHL4_8[8>8 L1 0N] SHR4_8[8>8 L1 0N] REV8[8>8 L1 0N] SWAP8[8>8 L1 0N] BC2[1>2 L1 0N] NOT2[2>2 L1 0N] BC4[1>4 L1 0N] NOT4[4>4 L1 0N] BC8[1>8 L1 0N] NOT8[8>8 L1 0N] MUXB2[5>2 L1 6N] MUXB4[9>4 L1 12N] MUX4B2[10>2 L1 18N] MUX4B3[14>3 L1 25N] M70_4x2_5179[4>2 L1 3N] M71_4x2_99BB[4>2 L1 3N] M72_3x1_160D[3>1 L1 4N]
+
+=== ex05, round 2
+library: AND[2>1 L0 1N] XOR[2>1 L1 3N] HA[2>2 L1 3N] FA[3>2 L1 7N] ADD2[5>3 L2 14N] ADD4[9>5 L3 28N] MUL2[4>4 L1 8N] DIV2[4>4 L1 11N] MUX2[3>1 L1 3N] MUX4[6>1 L1 9N] SHL4[6>4 L1 17N] SHR4[6>4 L1 17N] ROL4[6>4 L1 24N] ROR4[6>4 L1 24N] SUB1[3>2 L1 7N] SUB2[5>3 L1 14N] SUB3[7>4 L1 21N] SUB4[9>5 L1 28N] ADD3[7>4 L1 21N] POP8[8>4 L1 37N] POP2[2>2 L1 3N] POP4[4>3 L1 13N] SQR4[4>8 L1 15N] CMP4[11>3 L1 24N] MUL3[6>6 L1 31N] ISQRT8[8>4 L1 33N] DIV3[6>6 L1 29N] R_AND2[2>1 L1 1N] R_OR2[2>1 L1 1N] R_AND3[3>1 L1 2N] R_OR3[3>1 L1 2N] R_AND4[4>1 L1 3N] R_OR4[4>1 L1 3N] AND2[4>2 L1 2N] OR2[4>2 L1 2N] AND4[8>4 L1 4N] OR4[8>4 L1 4N] AND8[16>8 L1 8N] OR8[16>8 L1 8N] MASK2[3>2 L1 2N] MASK4[5>4 L1 4N] CAT1[2>2 L1 0N] CAT2[4>4 L1 0N] CAT4[8>8 L1 0N] CAT1_3[4>4 L1 0N] CAT3_1[4>4 L1 0N] SHL1_4[4>4 L1 0N] SHR1_4[4>4 L1 0N] SHL2_4[4>4 L1 0N] SHR2_4[4>4 L1 0N] REV4[4>4 L1 0N] SWAP4[4>4 L1 0N] SHL1_8[8>8 L1 0N] SHR1_8[8>8 L1 0N] SHL2_8[8>8 L1 0N] SHR2_8[8>8 L1 0N] SHL4_8[8>8 L1 0N] SHR4_8[8>8 L1 0N] REV8[8>8 L1 0N] SWAP8[8>8 L1 0N] BC2[1>2 L1 0N] NOT2[2>2 L1 0N] BC4[1>4 L1 0N] NOT4[4>4 L1 0N] BC8[1>8 L1 0N] NOT8[8>8 L1 0N] MUXB2[5>2 L1 6N] MUXB4[9>4 L1 12N] MUX4B2[10>2 L1 18N] MUX4B3[14>3 L1 25N] M70_4x2_5179[4>2 L1 3N] M71_4x2_99BB[4>2 L1 3N] M72_3x1_160D[3>1 L1 4N]
+module stage: debts 114, runs that used credit 22, repaid after credit 11, returned at term 63, settled by rotation 0, deepest 12
+module stage: migrations 0
+module stage: 6 solved at start, 0 got cheaper, mean cost 58.8 -> 58.8 AND
+module stage: solved 6 / 32
+module stage: 58.37 s
+gate stage: debts 327, runs that used credit 26, repaid after credit 7, returned at term 299, settled by rotation 0, deepest 12
+gate stage: directed mutations 51027671, accepted 3284689, more correct bits 21311
+gate stage: migrations 0
+gate stage: 6 solved at start, 3 got cheaper, mean cost 58.8 -> 58.3 AND
+gate stage:   solved 8 / 32, best 47 AND   (35.59 s)
+sat stage:    32 distinct circuits
+local SAT run 25: rewrite4 47 -> 45 AND
+local SAT run 26: rewrite4 58 -> 57 AND
+local SAT run 2: rewrite4 41 -> 40 AND
+local SAT run 17: rewrite4 46 -> 44 AND
+sat stage:    rewrite4 on 32 circuits   (0.02 s)
+sat stage:    phase A, windows on correct circuits, 8 circuits, one circuit per thread, 72 s
+local SAT run 19: windows: 34 solved by SAT, 150 answered from cache, 140 skipped by bound
+local SAT run 12: windows: 44 solved by SAT, 230 answered from cache, 144 skipped by bound
+local SAT run 18: window of 8 nodes, 6 leaves, 2 roots, 21 patterns -> 7 gates: 49 -> 48
+local SAT run 29: windows: 48 solved by SAT, 152 answered from cache, 154 skipped by bound
+local SAT run 7: windows: 84 solved by SAT, 134 answered from cache, 116 skipped by bound
+local SAT run 6: windows: 84 solved by SAT, 173 answered from cache, 86 skipped by bound
+local SAT run 28: windows: 129 solved by SAT, 100 answered from cache, 114 skipped by bound, time limit reached
+local SAT run 25: windows: 126 solved by SAT, 104 answered from cache, 88 skipped by bound, time limit reached
+local SAT run 18: windows: 196 solved by SAT, 197 answered from cache, 131 skipped by bound, time limit reached
+local SAT run 18: 0 -> 0 wrong bits, 49 -> 48 AND
+sat stage:    phase A, windows on correct circuits done, 1 circuits improved   (30.36 s)
+sat stage:    phase B, patch on wrong circuits, 24 circuits, one circuit per thread, 90 s
+local SAT run 14: patch output 0: k = 3 UNSAT, budget 20000, 48 of 1024 rows, 48 signals, 1791 conflicts, 0.0 s
+local SAT run 16: patch output 0: k = 3 UNSAT, budget 20000, 44 of 1024 rows, 48 signals, 2134 conflicts, 0.0 s
+local SAT run 2: patch output 0: k = 3 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 651 conflicts, 0.0 s
+local SAT run 15: patch output 0: k = 3 UNSAT, budget 20000, 41 of 1024 rows, 48 signals, 2155 conflicts, 0.1 s
+local SAT run 17: patch output 0: k = 3 UNSAT, budget 20000, 47 of 1024 rows, 48 signals, 1628 conflicts, 0.1 s
+local SAT run 20: patch output 0: k = 3 UNSAT, budget 20000, 64 of 1024 rows, 48 signals, 2246 conflicts, 0.1 s
+local SAT run 24: patch output 0: k = 3 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 1954 conflicts, 0.1 s
+local SAT run 27: patch output 0: k = 3 UNSAT, budget 20000, 40 of 1024 rows, 48 signals, 2058 conflicts, 0.1 s
+local SAT run 26: patch output 0: k = 3 UNSAT, budget 20000, 49 of 1024 rows, 48 signals, 2833 conflicts, 0.1 s
+local SAT run 10: patch output 0: k = 3 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 2757 conflicts, 0.1 s
+local SAT run 22: patch output 0: k = 3 SAT, budget 20000, 92 of 1024 rows, 48 signals, 2130 conflicts, 0.1 s
+local SAT run 21: patch output 0: k = 3 UNSAT, budget 20000, 81 of 1024 rows, 48 signals, 2468 conflicts, 0.1 s
+local SAT run 4: patch output 0: k = 3 UNSAT, budget 20000, 64 of 1024 rows, 48 signals, 2219 conflicts, 0.1 s
+local SAT run 8: patch output 0: k = 3 UNSAT, budget 20000, 46 of 1024 rows, 48 signals, 3252 conflicts, 0.1 s
+local SAT run 9: patch output 0: k = 3 UNSAT, budget 20000, 92 of 1024 rows, 48 signals, 2879 conflicts, 0.1 s
+local SAT run 2: patch output 0: k = 4 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 1956 conflicts, 0.0 s
+local SAT run 31: patch output 0: k = 3 UNSAT, budget 20000, 80 of 1024 rows, 48 signals, 2930 conflicts, 0.1 s
+local SAT run 17: patch output 0: k = 4 UNSAT, budget 20000, 47 of 1024 rows, 48 signals, 2322 conflicts, 0.1 s
+local SAT run 16: patch output 0: k = 4 UNSAT, budget 20000, 68 of 1024 rows, 48 signals, 6113 conflicts, 0.2 s
+local SAT run 24: patch output 0: k = 4 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 5300 conflicts, 0.2 s
+local SAT run 10: patch output 0: k = 4 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 4410 conflicts, 0.2 s
+local SAT run 15: patch output 0: k = 4 UNSAT, budget 20000, 49 of 1024 rows, 48 signals, 8196 conflicts, 0.3 s
+local SAT run 27: patch output 0: k = 4 UNSAT, budget 20000, 48 of 1024 rows, 48 signals, 5955 conflicts, 0.3 s
+local SAT run 14: patch output 0: k = 4 UNSAT, budget 20000, 56 of 1024 rows, 48 signals, 9346 conflicts, 0.4 s
+local SAT run 20: patch output 0: k = 4 UNSAT, budget 20000, 72 of 1024 rows, 48 signals, 12638 conflicts, 0.8 s
+local SAT run 31: patch output 0: k = 4 UNSAT, budget 20000, 80 of 1024 rows, 48 signals, 9726 conflicts, 0.7 s
+local SAT run 27: patch output 0: k = 10 SAT, budget 20000, 64 of 1024 rows, 48 signals, 8483 conflicts, 0.6 s
+local SAT run 4: patch output 0: k = 4 UNSAT, budget 20000, 64 of 1024 rows, 48 signals, 14591 conflicts, 0.9 s
+local SAT run 9: patch output 0: k = 4 UNSAT, budget 20000, 92 of 1024 rows, 48 signals, 12966 conflicts, 1.1 s
+local SAT run 21: patch output 0: k = 4 SAT, budget 20000, 73 of 1024 rows, 48 signals, 15395 conflicts, 1.1 s
+local SAT run 8: patch output 0: k = 4 unknown, budget 20000, 46 of 1024 rows, 48 signals, 20000 conflicts, 1.2 s
+local SAT run 26: patch output 0: k = 4 unknown, budget 20000, 65 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 17: patch output 0: k = 10 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.4 s
+local SAT run 2: patch output 0: k = 10 unknown, budget 20000, 72 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 30: patch output 0: k = 3 UNSAT, budget 20000, 55 of 1024 rows, 48 signals, 2030 conflicts, 0.1 s
+local SAT run 16: patch output 0: k = 10 unknown, budget 20000, 60 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 15: patch output 0: k = 10 unknown, budget 20000, 73 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 23: patch output 0: k = 3 UNSAT, budget 20000, 72 of 1024 rows, 47 signals, 2445 conflicts, 0.1 s
+local SAT run 10: patch output 0: k = 10 unknown, budget 20000, 64 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 24: patch output 0: k = 10 unknown, budget 20000, 64 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 5: patch output 0: k = 3 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 1705 conflicts, 0.1 s
+local SAT run 3: patch output 0: k = 3 UNSAT, budget 20000, 78 of 1024 rows, 48 signals, 1805 conflicts, 0.1 s
+local SAT run 0: patch output 0: k = 3 UNSAT, budget 20000, 84 of 1024 rows, 48 signals, 2820 conflicts, 0.2 s
+local SAT run 13: patch output 0: k = 3 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 2906 conflicts, 0.2 s
+local SAT run 14: patch output 0: k = 10 unknown, budget 20000, 88 of 1024 rows, 48 signals, 20000 conflicts, 1.6 s
+local SAT run 23: patch output 0: k = 4 UNSAT, budget 20000, 72 of 1024 rows, 47 signals, 4704 conflicts, 0.3 s
+local SAT run 1: patch output 0: k = 3 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 2568 conflicts, 0.2 s
+local SAT run 30: patch output 0: k = 4 UNSAT, budget 20000, 55 of 1024 rows, 48 signals, 9346 conflicts, 0.7 s
+local SAT run 20: patch output 0: k = 10 unknown, budget 20000, 72 of 1024 rows, 48 signals, 20000 conflicts, 1.6 s
+local SAT run 3: patch output 0: k = 4 UNSAT, budget 20000, 78 of 1024 rows, 48 signals, 5901 conflicts, 0.5 s
+local SAT run 27: patch output 0: k = 9 unknown, budget 20000, 72 of 1024 rows, 48 signals, 20000 conflicts, 1.6 s
+local SAT run 11: patch output 0: k = 3 UNSAT, budget 20000, 88 of 1024 rows, 47 signals, 2678 conflicts, 0.2 s
+local SAT run 4: patch output 0: k = 10 unknown, budget 20000, 64 of 1024 rows, 48 signals, 20000 conflicts, 1.7 s
+local SAT run 9: patch output 0: k = 10 SAT, budget 20000, 116 of 1024 rows, 48 signals, 13639 conflicts, 1.6 s
+local SAT run 8: patch output 0: k = 10 unknown, budget 20000, 54 of 1024 rows, 48 signals, 20000 conflicts, 1.6 s
+local SAT run 31: patch output 0: k = 10 unknown, budget 20000, 104 of 1024 rows, 48 signals, 20000 conflicts, 2.2 s
+local SAT run 0: patch output 0: k = 4 UNSAT, budget 20000, 84 of 1024 rows, 48 signals, 13483 conflicts, 1.2 s
+local SAT run 26: patch output 0: k = 10 unknown, budget 20000, 73 of 1024 rows, 48 signals, 20000 conflicts, 2.0 s
+local SAT run 11: patch output 0: k = 4 UNSAT, budget 20000, 96 of 1024 rows, 47 signals, 10010 conflicts, 0.8 s
+local SAT run 1: patch output 0: k = 4 UNSAT, budget 20000, 79 of 1024 rows, 48 signals, 16521 conflicts, 1.4 s
+local SAT run 23: patch output 0: k = 10 unknown, budget 20000, 72 of 1024 rows, 47 signals, 20000 conflicts, 1.5 s
+local SAT run 13: patch output 0: k = 4 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.7 s
+local SAT run 5: patch output 0: k = 4 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.8 s
+local SAT run 30: patch output 0: k = 10 unknown, budget 20000, 55 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 3: patch output 0: k = 10 unknown, budget 20000, 78 of 1024 rows, 48 signals, 20000 conflicts, 1.7 s
+local SAT run 8: patch output 0: k = 4 UNSAT, budget 200000, 46 of 1024 rows, 48 signals, 24472 conflicts, 1.4 s
+local SAT run 9: patch output 0: k = 9 SAT, budget 20000, 111 of 1024 rows, 48 signals, 15059 conflicts, 1.5 s
+local SAT run 9: patch output 0: k = 8 SAT, budget 20000, 106 of 1024 rows, 48 signals, 2180 conflicts, 0.2 s
+local SAT run 0: patch output 0: k = 10 unknown, budget 20000, 84 of 1024 rows, 48 signals, 20000 conflicts, 1.5 s
+local SAT run 26: patch output 0: k = 4 UNSAT, budget 200000, 65 of 1024 rows, 48 signals, 24108 conflicts, 1.4 s
+local SAT run 11: patch output 0: k = 10 unknown, budget 20000, 96 of 1024 rows, 47 signals, 20000 conflicts, 1.4 s
+local SAT run 1: patch output 0: k = 10 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 13: patch output 0: k = 10 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 5: patch output 0: k = 10 unknown, budget 20000, 79 of 1024 rows, 48 signals, 20000 conflicts, 1.3 s
+local SAT run 9: patch output 0: k = 7 SAT, budget 20000, 88 of 1024 rows, 48 signals, 17182 conflicts, 0.8 s
+local SAT run 9: patch output 0: k = 6 SAT, budget 20000, 96 of 1024 rows, 48 signals, 10751 conflicts, 0.4 s
+local SAT run 5: patch output 0: k = 4 UNSAT, budget 200000, 79 of 1024 rows, 48 signals, 27232 conflicts, 1.1 s
+local SAT run 13: patch output 0: k = 4 UNSAT, budget 200000, 79 of 1024 rows, 48 signals, 28707 conflicts, 1.2 s
+local SAT run 9: patch output 0: k = 5 SAT, budget 20000, 109 of 1024 rows, 48 signals, 19139 conflicts, 0.7 s
+local SAT run 27: window of 6 nodes, 6 leaves, 2 roots, 48 patterns -> 3 gates: 55 -> 50
+local SAT run 21: window of 7 nodes, 6 leaves, 3 roots, 28 patterns -> 6 gates: 61 -> 60
+local SAT run 21: window of 7 nodes, 6 leaves, 1 roots, 12 patterns -> 6 gates: 60 -> 57
+local SAT run 9: window of 6 nodes, 5 leaves, 1 roots, 14 patterns -> 5 gates: 52 -> 50
+local SAT run 9: windows: 112 solved by SAT, 150 answered from cache, 141 skipped by bound
+local SAT run 21: windows: 178 solved by SAT, 130 answered from cache, 224 skipped by bound
+local SAT run 22: windows: 136 solved by SAT, 36 answered from cache, 114 skipped by bound
+local SAT run 27: windows: 126 solved by SAT, 203 answered from cache, 126 skipped by bound
+local SAT run 9: 4 -> 0 wrong bits, 47 -> 50 AND
+local SAT run 22: 4 -> 0 wrong bits, 48 -> 51 AND
+local SAT run 27: 16 -> 0 wrong bits, 45 -> 50 AND
+local SAT run 21: 25 -> 0 wrong bits, 57 -> 57 AND
+sat stage:    phase B, patch on wrong circuits done, 4 circuits improved   (30.08 s)
+sat stage:    solved 12 / 32, best 45 AND   (60.48 s)
+mined 512 distinct functions
+added M73_3x1_268D      3>1  bits  level 2  cost   2  seen  22 in  8 solutions  size  2  gain 12
+added M74_4x1_35AF      4>1  bits  level 1  cost   5  seen  38 in 18 solutions  size  2  gain 75
+added M75_3x2_218C      3>2  bits  level 1  cost   3  seen  47 in 13 solutions  size  3  gain 65
+kept 20 broken runs as seeds for the next round
+rewrote solutions: 330 replacements
+pruned M75_3x2_218C     uses 10  gain -1
+ROUND ex05 2 best 45 correct_end 12 module_s 58.37 gate_s 35.59 sat_s 60.48 migrations 0
+library: AND[2>1 L0 1N] XOR[2>1 L1 3N] HA[2>2 L1 3N] FA[3>2 L1 7N] ADD2[5>3 L2 14N] ADD4[9>5 L3 28N] MUL2[4>4 L1 8N] DIV2[4>4 L1 11N] MUX2[3>1 L1 3N] MUX4[6>1 L1 9N] SHL4[6>4 L1 17N] SHR4[6>4 L1 17N] ROL4[6>4 L1 24N] ROR4[6>4 L1 24N] SUB1[3>2 L1 7N] SUB2[5>3 L1 14N] SUB3[7>4 L1 21N] SUB4[9>5 L1 28N] ADD3[7>4 L1 21N] POP8[8>4 L1 37N] POP2[2>2 L1 3N] POP4[4>3 L1 13N] SQR4[4>8 L1 15N] CMP4[11>3 L1 24N] MUL3[6>6 L1 31N] ISQRT8[8>4 L1 33N] DIV3[6>6 L1 29N] R_AND2[2>1 L1 1N] R_OR2[2>1 L1 1N] R_AND3[3>1 L1 2N] R_OR3[3>1 L1 2N] R_AND4[4>1 L1 3N] R_OR4[4>1 L1 3N] AND2[4>2 L1 2N] OR2[4>2 L1 2N] AND4[8>4 L1 4N] OR4[8>4 L1 4N] AND8[16>8 L1 8N] OR8[16>8 L1 8N] MASK2[3>2 L1 2N] MASK4[5>4 L1 4N] CAT1[2>2 L1 0N] CAT2[4>4 L1 0N] CAT4[8>8 L1 0N] CAT1_3[4>4 L1 0N] CAT3_1[4>4 L1 0N] SHL1_4[4>4 L1 0N] SHR1_4[4>4 L1 0N] SHL2_4[4>4 L1 0N] SHR2_4[4>4 L1 0N] REV4[4>4 L1 0N] SWAP4[4>4 L1 0N] SHL1_8[8>8 L1 0N] SHR1_8[8>8 L1 0N] SHL2_8[8>8 L1 0N] SHR2_8[8>8 L1 0N] SHL4_8[8>8 L1 0N] SHR4_8[8>8 L1 0N] REV8[8>8 L1 0N] SWAP8[8>8 L1 0N] BC2[1>2 L1 0N] NOT2[2>2 L1 0N] BC4[1>4 L1 0N] NOT4[4>4 L1 0N] BC8[1>8 L1 0N] NOT8[8>8 L1 0N] MUXB2[5>2 L1 6N] MUXB4[9>4 L1 12N] MUX4B2[10>2 L1 18N] MUX4B3[14>3 L1 25N] M70_4x2_5179[4>2 L1 3N] M71_4x2_99BB[4>2 L1 3N] M72_3x1_160D[3>1 L1 4N] M73_3x1_268D[3>1 L2 2N] M74_4x1_35AF[4>1 L1 5N]
+
+solution saved as module EX05: 45 AND
+INFO: TEXTURE: [ID 3] Unloaded texture data from VRAM (GPU)
+INFO: TEXTURE: [ID 2] Unloaded texture data from VRAM (GPU)
+INFO: SHADER: [ID 3] Default shader unloaded successfully
+INFO: TEXTURE: [ID 1] Default texture unloaded successfully
+INFO: Window closed successfully
