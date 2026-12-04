@@ -1,0 +1,17 @@
+task,inputs,outputs,contest_best,ours,status
+ex10,5,1,10,10,equal
+ex54,8,2,12,12,equal
+ex35,7,2,15,15,equal
+ex41,5,3,17,17,equal
+ex16,5,5,18,18,equal
+ex50,8,2,18,18,equal
+ex52,8,2,19,19,equal
+ex11,7,1,20,20,equal
+ex00,6,1,23,23,equal
+ex03,8,1,24,24,equal
+ex17,6,6,24,24,equal
+ex01,6,1,27,27,equal
+ex42,7,3,28,28,equal
+ex51,8,2,29,27,better
+ex56,12,3,29,29,equal
+ex60,12,3,67,64,better

@@ -1,0 +1,3 @@
+[submodule "external/iwls2022"]
+	path = external/iwls2022
+	url = https://github.com/alanminko/iwls2022-ls-contest.git

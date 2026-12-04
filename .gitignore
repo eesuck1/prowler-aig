@@ -1,0 +1,46 @@
+# build outputs
+build/
+x64/
+genetic/
+.vs/
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.user
+dist/
+
+# generated and experimental sources (main.c is the only entry point)
+main_*.c
+!tools/iwls/iwls_export.c
+
+# run outputs: only the libraries and tables needed to start are kept
+assets/*
+!assets/library/
+assets/library/*
+!assets/library/best.lib
+!assets/library/core.lib
+!assets/library/base.lib
+!assets/npn4.bin
+!assets/sat_cache.bin
+
+# scripts bound to one machine
+tools/iwls/after_queue.ps1
+tools/iwls/b_iwls_fan.bat
+tools/iwls/b_iwls_small.bat
+tools/iwls/iwls_deep.ps1
+tools/iwls/iwls_queue.ps1
+tools/iwls/lib_replace.c
+tools/iwls/make_queue.py
+tools/iwls/sat_stats.py
+
+# big external tools (ABC and Yosys are installed separately)
+external/oss/
+
+# internal report (company branding, not for publication yet)
+docs/
+
+# misc
+source/
+__pycache__/
+test_cache.bin
