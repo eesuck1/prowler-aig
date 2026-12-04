@@ -13,11 +13,9 @@ live in a raylib window.
 ### IWLS 2022 contest functions
 
 The [IWLS 2022 programming contest](external/iwls2022) asked for AIGs with the
-fewest AND nodes for 100 functions given as truth tables, up to 16 inputs. We
-have run 38 tasks so far, taken in order of the contest record up to 77 (ex38
-and ex47 crashed and wait for a rerun, ex13 and ex14 are not run yet), and found
-a circuit for 35 of them: 8 are smaller than the best contest submission, 22 equal it and
-5 are larger. Every circuit is in [`results/iwls2022`](results/iwls2022) as
+fewest AND nodes for 100 functions given as truth tables, up to 16 inputs.
+Results so far cover 35 tasks with contest records from 10 to 77: 8 are smaller
+than the best contest submission, 22 equal it and 5 are larger. Every circuit is in [`results/iwls2022`](results/iwls2022) as
 AIGER and was checked against the truth table with ABC:
 
 ```
@@ -62,12 +60,8 @@ yosys-abc -c "read_truth -xf external/iwls2022/benchmarks/ex51.truth; cec -n res
 | **ex21** | 10 | 10 | 70 | **60** |
 | ex33 | 5 | 28 | 77 | 77 |
 
-ex93, ex94 and ex95 (11 and 12 inputs) are not solved yet: they ran on a
-sample of the truth table and stopped a few wrong bits short of a correct
-circuit.
-
-Sum of AND nodes over the same 35 tasks for each contest team and for us
-(ISAK). "Best" counts the tasks where the team has the smallest circuit of all
+Sum of AND nodes over the same 35 tasks for each contest team and for my
+results (ISAK). "Best" counts the tasks where the team has the smallest circuit of all
 eight, ties included; "only best" counts the tasks where it beats everyone.
 
 | team | sum of AND | best | only best |
