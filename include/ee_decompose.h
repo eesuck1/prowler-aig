@@ -497,6 +497,59 @@ static u32 ee_shannon_support(const Task* task, u32 output, u32 fixed, u32 value
 	return support;
 }
 
+static bool ee_shannon_leaf_npn(Shannon* sh, u32 output, u32 value, u32 support, Ref* result)
+{
+	u32 inputs[4];
+	u32 size  = 0;
+	u32 truth = 0;
+
+	if (!ee_rewrite_init())
+		return false;
+
+	for (u32 i = 0; i < sh->task->input_bits; i++)
+		if ((support >> i) & 1u)
+			inputs[size++] = i;
+
+	for (u32 r = 0; r < 16; r++)
+	{
+		u32 row = value;
+
+		for (u32 k = 0; k < size; k++)
+			row |= ((r >> k) & 1u) << inputs[k];
+
+		truth |= ee_task_bit(sh->task, output, row) << r;
+	}
+
+	RewriteClass entry = { 0 };
+	u32          lits[4];
+	Ref          signals[5 + EE_REWRITE_GATES];
+	Ref          zero = ee_ref(EE_REF_ZERO, 0, 0);
+
+	for (u32 j = 0; j < 4; j++)
+		lits[j] = ee_local_lit(1 + j, 0);
+
+	u32 out = ee_rewrite_emit(&entry, truth, lits);
+
+	signals[0] = zero;
+
+	for (u32 j = 0; j < 4; j++)
+		signals[1 + j] = j < size ? sh->global[inputs[j]] : zero;
+
+	for (u32 i = 0; i < entry.gates; i++)
+	{
+		Ref a = ee_ref_flip(signals[entry.fan[i][0] >> 1], entry.fan[i][0] & 1u);
+		Ref b = ee_ref_flip(signals[entry.fan[i][1] >> 1], entry.fan[i][1] & 1u);
+
+		if (!ee_strash_and(sh->out, sh->strash, a, b, &signals[5 + i]))
+			return false;
+	}
+
+	*result     = ee_ref_flip(signals[out >> 1], out & 1u);
+	sh->leaves += 1;
+
+	return true;
+}
+
 static bool ee_shannon_leaf(Shannon* sh, u32 output, u32 value, u32 support, Ref* result)
 {
 	static Netlist net;
@@ -578,6 +631,9 @@ static bool ee_shannon_node(Shannon* sh, u32 output, u32 fixed, u32 value, Ref* 
 		*result = ee_ref_flip(sh->global[i], ee_task_bit(task, output, value) != 0);
 		return true;
 	}
+
+	if (size <= 4 && ee_shannon_leaf_npn(sh, output, value, support, result))
+		return true;
 
 	if (size <= EE_SHANNON_LEAF && ee_shannon_leaf(sh, output, value, support, result))
 		return true;
